@@ -136,10 +136,11 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
                     subtitleBitmap.recycle()
                     val rawText = visionText.text.replace("\n", " ").trim()
                     if (rawText.length > 12 && !isSimilar(rawText, lastSpokenSubtitle)) {
-                        lastSpokenSubtitle = rawText
+                       
                         serviceScope.launch {
                             val czechText = translateWithGemini(rawText)
                             if (czechText.isNotBlank() && isTtsReady) {
+                                lastSpokenSubtitle = rawText
                                 tts?.speak(czechText, TextToSpeech.QUEUE_ADD, null, "sub_id")
                             }
                             isProcessing = false
@@ -190,7 +191,7 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
 
         return try {
             httpClient.newCall(request).execute().use { response ->
-                if (response.code == 429) { Thread.sleep(10000); return "" }
+                if (response.code == 429) { Thread.sleep(10000); return "Limit API" }
 
 
                 if (!response.isSuccessful) return "Chyba API ${response.code}"
