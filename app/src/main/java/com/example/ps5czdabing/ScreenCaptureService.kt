@@ -76,8 +76,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val prefs = getSharedPreferences("ps5_dabing_prefs", MODE_PRIVATE)
-val apiKey = prefs.getString("GEMINI_API_KEY", null) ?: prefs.getString("api_key", "") ?: ""
+       
         val resultCode = intent?.getIntExtra("RESULT_CODE", Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         @Suppress("DEPRECATION")
         val data: Intent? = intent?.getParcelableExtra("DATA")
