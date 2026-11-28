@@ -99,7 +99,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
         serviceScope.launch {
             while (isActive) {
-                delay(1200)
+                delay(900)
                 if (!isProcessing) {
                     captureAndProcess()
                 }
@@ -140,7 +140,7 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
                         serviceScope.launch {
                             val czechText = translateWithGemini(rawText)
                             if (czechText.isNotBlank() && isTtsReady) {
-                                tts?.speak(czechText, TextToSpeech.QUEUE_FLUSH, null, "sub_id")
+                                tts?.speak(czechText, TextToSpeech.QUEUE_ADD, null, "sub_id")
                             }
                             isProcessing = false
                         }
@@ -161,7 +161,7 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
 
     private fun isSimilar(a: String, b: String): Boolean {
         if (b.isEmpty()) return false
-        return a.equals(b, ignoreCase = true) || a.contains(b, ignoreCase = true) || b.contains(a, ignoreCase = true)
+        return a.equals(b, ignoreCase = true)
     }
 
     private fun translateWithGemini(englishText: String): String {
