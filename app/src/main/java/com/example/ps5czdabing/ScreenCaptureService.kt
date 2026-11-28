@@ -71,10 +71,13 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             val res = tts?.setLanguage(Locale("cs", "CZ"))
             tts?.setSpeechRate(1.15f)
             isTtsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
+            tts?.speak("Dabing pripraven", TextToSpeech QUEUE_FLUSH, null, "init")
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val prefs = getSharedPreferences("ps5_dabing_prefs", MODE_PRIVATE)
+val apiKey = prefs.getString("GEMINI_API_KEY", null) ?: prefs.getString("api_key", "") ?: ""
         val resultCode = intent?.getIntExtra("RESULT_CODE", Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         @Suppress("DEPRECATION")
         val data: Intent? = intent?.getParcelableExtra("DATA")
@@ -165,7 +168,9 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
     private fun translateWithGemini(englishText: String): String {
         val prefs = getSharedPreferences("ps5_dabing_prefs", Context.MODE_PRIVATE)
         val apiKey = prefs.getString("GEMINI_API_KEY", "") ?: return ""
-        if (apiKey.isEmpty()) return ""
+        if (apiKey.isEmpty()) return "Chybi API klic"
+
+
 
         val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
         val prompt = "Preloz tento herni titulek z anglictiny do prirozene mluvene cestiny pro dabing. Vrat POUZE prelozeny cesky text bez uvozovek a komentaru: $englishText"
