@@ -171,7 +171,7 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
 
 
 
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent"
         val prompt = "Preloz tento herni titulek z anglictiny do prirozene mluvene cestiny pro dabing. Vrat POUZE prelozeny cesky text bez uvozovek a komentaru: $englishText"
 
         val jsonBody = JSONObject().apply {
