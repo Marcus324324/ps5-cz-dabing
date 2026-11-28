@@ -186,6 +186,7 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
 
         return try {
             httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return "Chyba API ${response.code}"
                 val bodyStr = response.body?.string() ?: return ""
                 val json = JSONObject(bodyStr)
                 json.getJSONArray("candidates")
@@ -197,7 +198,7 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
                     .trim()
             }
         } catch (e: Exception) {
-            ""
+            "Chyba site"
         }
     }
 
