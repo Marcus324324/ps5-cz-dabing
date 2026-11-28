@@ -71,7 +71,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             val res = tts?.setLanguage(Locale("cs", "CZ"))
             tts?.setSpeechRate(1.15f)
             isTtsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
-            tts?.speak("Dabing pripraven", TextToSpeech.QUEUE_FLUSH, null, "init")
+            tts?.speak("Dabing pripraven",TextToSpeech.QUEUE_FLUSH, null, "init")
         }
     }
 
