@@ -19,7 +19,7 @@ jobs:
       
       - name: Generate Gradle Wrapper and Build APK
         run: |
-          gradle wrapper --gradle-version 8.2
+          gradle wrapper --gradle-version 8.11.1
           chmod +x gradlew
           ./gradlew assembleDebug
       - name: Upload APK
