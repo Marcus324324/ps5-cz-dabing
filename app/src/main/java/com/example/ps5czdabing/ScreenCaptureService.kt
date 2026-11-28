@@ -99,7 +99,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
         serviceScope.launch {
             while (isActive) {
-                delay(900)
+                delay(2200)
                 if (!isProcessing) {
                     captureAndProcess()
                 }
@@ -135,7 +135,7 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
                 .addOnSuccessListener { visionText ->
                     subtitleBitmap.recycle()
                     val rawText = visionText.text.replace("\n", " ").trim()
-                    if (rawText.length > 3 && !isSimilar(rawText, lastSpokenSubtitle)) {
+                    if (rawText.length > 12 && !isSimilar(rawText, lastSpokenSubtitle)) {
                         lastSpokenSubtitle = rawText
                         serviceScope.launch {
                             val czechText = translateWithGemini(rawText)
@@ -190,6 +190,9 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
 
         return try {
             httpClient.newCall(request).execute().use { response ->
+                if (response.code == 429) { Thread.sleep(10000); return "" }
+
+
                 if (!response.isSuccessful) return "Chyba API ${response.code}"
                 val bodyStr = response.body?.string() ?: return ""
                 val json = JSONObject(bodyStr)
