@@ -123,9 +123,9 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             fullBitmap.copyPixelsFromBuffer(buffer)
 
             // Orizne spodni 28 procent obrazovky kde byvaji titulky
-            val cropTop = (screenHeight * 0.72).toInt()
-            val cropHeight = screenHeight - cropTop
-            val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, screenWidth, cropHeight)
+            val cropTop = (fullBitmap.height * 0.65).toInt()
+val cropHeight = fullBitmap.height - cropTop
+val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.width, cropHeight)
             fullBitmap.recycle()
 
             val inputImage = InputImage.fromBitmap(subtitleBitmap, 0)
@@ -167,7 +167,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         val apiKey = prefs.getString("GEMINI_API_KEY", "") ?: return ""
         if (apiKey.isEmpty()) return ""
 
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
         val prompt = "Preloz tento herni titulek z anglictiny do prirozene mluvene cestiny pro dabing. Vrat POUZE prelozeny cesky text bez uvozovek a komentaru: $englishText"
 
         val jsonBody = JSONObject().apply {
@@ -178,6 +178,9 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
         val request = Request.Builder()
             .url(url)
+            .addHeader("x-goog-api-key", apiKey)
+
+
             .post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
             .build()
 
