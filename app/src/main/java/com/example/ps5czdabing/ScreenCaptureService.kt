@@ -182,7 +182,7 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
         } catch (e: Exception) {
             "Stahuji slovnik"
         }
-
+}
     
         
 
