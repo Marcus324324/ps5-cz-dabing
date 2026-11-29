@@ -1,4 +1,4 @@
- package com.example.ps5czdabing
+package com.example.ps5czdabing
 
 import android.app.*
 import android.content.Context
@@ -99,7 +99,6 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             while (isActive) {
                 delay(900)
                 val now = System.currentTimeMillis()
-                // Spolehlivy casovac misto zasekavaciho isSpeaking
                 if (!isProcessing && now >= busyUntilTime) {
                     captureAndProcess()
                 }
@@ -124,24 +123,44 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             )
             fullBitmap.copyPixelsFromBuffer(buffer)
 
-            val cropTop = (fullBitmap.height * 0.58).toInt()
-            val cropHeight = fullBitmap.height - cropTop
-            val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.width, cropHeight)
+            val w = fullBitmap.width
+            val h = fullBitmap.height
+
+            // Presny orez na obdelnik s titulky v Chiaki:
+            // Odstrani pravy roh (cas hovoru 00:03), levy roh i cihlovou zed uprostred
+            val cropLeft = (w * 0.16).toInt()
+            val cropWidth = (w * 0.66).toInt()
+            val cropTop = (h * 0.74).toInt()
+            val cropHeight = (h * 0.20).toInt()
+
+            val subtitleBitmap = Bitmap.createBitmap(
+                fullBitmap,
+                cropLeft.coerceAtLeast(0),
+                cropTop.coerceAtLeast(0),
+                cropWidth.coerceAtMost(w - cropLeft),
+                cropHeight.coerceAtMost(h - cropTop)
+            )
             fullBitmap.recycle()
 
             val inputImage = InputImage.fromBitmap(subtitleBitmap, 0)
             recognizer.process(inputImage)
                 .addOnSuccessListener { visionText ->
                     subtitleBitmap.recycle()
-                    val rawText = visionText.text.replace("\n", " ").replace(Regex("\\s+"), " ").trim()
+                    // Odstrani casy typu 00:03 a prebytecne mezery
+                    val rawText = visionText.text
+                        .replace("\n", " ")
+                        .replace(Regex("\\b\\d{1,2}:\\d{2}\\b"), "")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
 
-                    // Limit 10 znaku, aby prosly i kratsi vety
-                    if (rawText.length >= 10 && !isSimilar(rawText, lastSpokenSubtitle)) {
+                    // Overi, ze jde o skutecnou vetu (alespon 2 slova s pismeny)
+                    val wordsCount = rawText.split(" ").count { word -> word.count { it.isLetter() } >= 2 }
+
+                    if (rawText.length >= 10 && wordsCount >= 2 && !isSimilar(rawText, lastSpokenSubtitle)) {
                         serviceScope.launch {
                             val czechText = translateOffline(rawText)
                             if (czechText.isNotBlank() && isTtsReady) {
                                 lastSpokenSubtitle = rawText
-                                // Vypocita pribliznou dobu cteni (cca 55 ms na znak, max 5 sekund)
                                 val estimatedDuration = (czechText.length * 55L).coerceIn(1200L, 5000L)
                                 busyUntilTime = System.currentTimeMillis() + estimatedDuration
                                 tts?.speak(czechText, TextToSpeech.QUEUE_FLUSH, null, "sub_id")
@@ -168,9 +187,6 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         val s1 = a.lowercase()
         val s2 = b.lowercase()
         if (s1 == s2) return true
-
-        val maxLen = max(s1.length, s2.length)
-        if (maxLen == 0) return true
 
         val set1 = s1.split(" ").filter { it.length > 1 }.toSet()
         val set2 = s2.split(" ").filter { it.length > 1 }.toSet()
