@@ -183,10 +183,7 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
         }
 
     
-        } catch (e: Exception) {
-            "Chyba site"
-        }
-    }
+        
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
