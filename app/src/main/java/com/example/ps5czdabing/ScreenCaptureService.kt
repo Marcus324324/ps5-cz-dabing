@@ -72,7 +72,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             val res = tts?.setLanguage(Locale("cs", "CZ"))
-            tts?.setSpeechRate(1.12f)
+            tts?.setSpeechRate(1.30f)
             tts?.setPitch(0.95f)
             isTtsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
             tts?.speak("Dabing připraven", TextToSpeech.QUEUE_FLUSH, null, "init")
@@ -102,7 +102,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
         serviceScope.launch {
             while (isActive) {
-                delay(600)
+                delay(400)
                 val now = System.currentTimeMillis()
                 if (!isProcessing && now >= busyUntilTime) {
                     captureAndProcess()
@@ -162,7 +162,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
                             val czechText = translateOffline(rawText)
                             if (czechText.isNotBlank() && isTtsReady) {
                                 lastSpokenSubtitle = rawText
-                                val estimatedDuration = (czechText.length * 60L).coerceIn(1100L, 4800L)
+                                val estimatedDuration = (czechText.length * 38L).coerceIn(800L, 2800L)
                                 busyUntilTime = System.currentTimeMillis() + estimatedDuration
                                 tts?.speak(czechText, TextToSpeech.QUEUE_FLUSH, null, "sub_id")
                             }
