@@ -1,4 +1,4 @@
-package com.example.ps5czdabing
+ package com.example.ps5czdabing
 
 import android.app.*
 import android.content.Context
@@ -40,6 +40,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
     private var lastSpokenSubtitle = ""
     private var isProcessing = false
+    private var busyUntilTime = 0L
     private var screenWidth = 1080
     private var screenHeight = 2400
     private var screenDensity = 420
@@ -67,8 +68,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             val res = tts?.setLanguage(Locale("cs", "CZ"))
-            // Sviznejsi tempo, aby stihal cist i delsi filmove dialogy
-            tts?.setSpeechRate(1.30f)
+            tts?.setSpeechRate(1.25f)
             isTtsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
             tts?.speak("Dabing připraven", TextToSpeech.QUEUE_FLUSH, null, "init")
         }
@@ -97,9 +97,10 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
         serviceScope.launch {
             while (isActive) {
-                delay(800)
-                // Nesnima novy obrazek, dokud hlas nedocte aktualni vetu (neusekne ji v polovine)
-                if (!isProcessing && tts?.isSpeaking != true) {
+                delay(900)
+                val now = System.currentTimeMillis()
+                // Spolehlivy casovac misto zasekavaciho isSpeaking
+                if (!isProcessing && now >= busyUntilTime) {
                     captureAndProcess()
                 }
             }
@@ -134,13 +135,16 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
                     subtitleBitmap.recycle()
                     val rawText = visionText.text.replace("\n", " ").replace(Regex("\\s+"), " ").trim()
 
-                    // Ignoruje kratky sum pod 14 znaku a stejne vety
-                    if (rawText.length >= 14 && !isSimilar(rawText, lastSpokenSubtitle)) {
+                    // Limit 10 znaku, aby prosly i kratsi vety
+                    if (rawText.length >= 10 && !isSimilar(rawText, lastSpokenSubtitle)) {
                         serviceScope.launch {
                             val czechText = translateOffline(rawText)
                             if (czechText.isNotBlank() && isTtsReady) {
                                 lastSpokenSubtitle = rawText
-                                tts?.speak(czechText, TextToSpeech.QUEUE_ADD, null, "sub_id")
+                                // Vypocita pribliznou dobu cteni (cca 55 ms na znak, max 5 sekund)
+                                val estimatedDuration = (czechText.length * 55L).coerceIn(1200L, 5000L)
+                                busyUntilTime = System.currentTimeMillis() + estimatedDuration
+                                tts?.speak(czechText, TextToSpeech.QUEUE_FLUSH, null, "sub_id")
                             }
                             isProcessing = false
                         }
