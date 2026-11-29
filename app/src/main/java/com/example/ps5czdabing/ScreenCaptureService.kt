@@ -101,7 +101,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
         serviceScope.launch {
             while (isActive) {
-                delay(2200)
+                delay(900)
                 if (!isProcessing) {
                     captureAndProcess()
                 }
@@ -166,47 +166,23 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
         if (b.isEmpty()) return false
         return a.equals(b, ignoreCase = true)
     }
+   private val offlineTranslator by lazy {
+        val options = com.google.mlkit.nl.translate.TranslatorOptions.Builder()
+            .setSourceLanguage(com.google.mlkit.nl.translate.TranslateLanguage.ENGLISH)
+            .setTargetLanguage(com.google.mlkit.nl.translate.TranslateLanguage.CZECH)
+            .build()
+        com.google.mlkit.nl.translate.Translation.getClient(options)
+    }
 
     private fun translateWithGemini(englishText: String): String {
-        val prefs = getSharedPreferences("ps5_dabing_prefs", Context.MODE_PRIVATE)
-        val apiKey = prefs.getString("GEMINI_API_KEY", "") ?: return ""
-        if (apiKey.isEmpty()) return "Chybi API klic"
-
-
-
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent"
-        val prompt = "Preloz tento herni titulek z anglictiny do prirozene mluvene cestiny pro dabing. Vrat POUZE prelozeny cesky text bez uvozovek a komentaru: $englishText"
-
-        val jsonBody = JSONObject().apply {
-            put("contents", JSONArray().put(JSONObject().apply {
-                put("parts", JSONArray().put(JSONObject().put("text", prompt)))
-            }))
+        return try {
+            com.google.android.gms.tasks.Tasks.await(offlineTranslator.downloadModelIfNeeded())
+            com.google.android.gms.tasks.Tasks.await(offlineTranslator.translate(englishText))
+        } catch (e: Exception) {
+            "Stahuji slovnik"
         }
 
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("x-goog-api-key", apiKey)
-
-
-            .post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-
-        return try {
-            httpClient.newCall(request).execute().use { response ->
-                if (response.code == 429) { Thread.sleep(10000); return "Limit API" }
-
-
-                if (!response.isSuccessful) return "Chyba API ${response.code}"
-                val bodyStr = response.body?.string() ?: return ""
-                val json = JSONObject(bodyStr)
-                json.getJSONArray("candidates")
-                    .getJSONObject(0)
-                    .getJSONObject("content")
-                    .getJSONArray("parts")
-                    .getJSONObject(0)
-                    .getString("text")
-                    .trim()
-            }
+    
         } catch (e: Exception) {
             "Chyba site"
         }
