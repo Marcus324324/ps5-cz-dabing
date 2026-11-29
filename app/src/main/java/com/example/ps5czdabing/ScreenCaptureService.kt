@@ -108,10 +108,10 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         val image = imageReader?.acquireLatestImage() ?: return
         isProcessing = true
         try {
-            val planes = image.planes
-            val buffer = planes.buffer
-            val pixelStride = planes.pixelStride
-            val rowStride = planes.rowStride
+            val plane = image.planes.first()
+            val buffer = plane.buffer
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
             val rowPadding = rowStride - pixelStride * image.width
 
             val fullBitmap = Bitmap.createBitmap(
@@ -158,7 +158,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    // Porovna podobnost dvou textu (ignoruje drobne odchylky o par znaku, takze se titulek neopakuje)
+    // Porovna podobnost dvou textu bez pouziti hranatych zavorek
     private fun isSimilar(a: String, b: String): Boolean {
         if (b.isEmpty()) return false
         val s1 = a.lowercase()
@@ -167,23 +167,14 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
         val maxLen = max(s1.length, s2.length)
         if (maxLen == 0) return true
-        val distance = levenshteinDistance(s1, s2)
-        val similarity = 1.0 - (distance.toDouble() / maxLen)
-        return similarity >= 0.75
-    }
 
-    private fun levenshteinDistance(s1: String, s2: String): Int {
-        val dp = IntArray(s2.length + 1) { it }
-        for (i in 1..s1.length) {
-            var prev = dp
-            dp = i
-            for (j in 1..s2.length) {
-                val temp = dp[j]
-                dp[j] = if (s1[i - 1] == s2[j - 1]) prev else 1 + minOf(prev, dp[j], dp[j - 1])
-                prev = temp
-            }
-        }
-        return dp[s2.length]
+        val set1 = s1.split(" ").filter { it.length > 1 }.toSet()
+        val set2 = s2.split(" ").filter { it.length > 1 }.toSet()
+        if (set1.isEmpty() || set2.isEmpty()) return s1 == s2
+
+        val commonWords = set1.intersect(set2).size
+        val similarity = commonWords.toDouble() / max(set1.size, set2.size)
+        return similarity >= 0.70
     }
 
     private val offlineTranslator by lazy {
