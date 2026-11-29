@@ -38,7 +38,9 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    private val httpClient = OkHttpClient()
+    private val httpClient = OkHttpClient.Builder().connectTimeout(25, java.util.concurrent.TimeUnit.SECONDS).readTimeout(25, java.util.concurrent.TimeUnit.SECONDS).build()
+
+
 
     private var lastSpokenSubtitle = ""
     private var isProcessing = false
