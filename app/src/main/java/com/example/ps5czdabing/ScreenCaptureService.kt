@@ -42,6 +42,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
     private var lastSpokenSubtitle = ""
     private var isProcessing = false
     private var busyUntilTime = 0L
+
     private var captureWidth = 2400
     private var captureHeight = 1080
     private var screenDensity = 420
@@ -50,18 +51,19 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         super.onCreate()
         tts = TextToSpeech(this, this)
         createNotificationChannel()
+
         val notification = NotificationCompat.Builder(this, "dabing_channel")
             .setContentTitle("PS5 CZ Dabing aktivní")
             .setContentText("Snímám titulky ve spodní části obrazovky...")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
+
         startForeground(1, notification)
 
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         wm.defaultDisplay.getRealMetrics(metrics)
-        // Vzdy nastavi rozliseni nalezato (sirsi strana = sirka), protoze hra v Chiaki bezi nalezato
         captureWidth = max(metrics.widthPixels, metrics.heightPixels)
         captureHeight = min(metrics.widthPixels, metrics.heightPixels)
         screenDensity = metrics.densityDpi
@@ -70,7 +72,8 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             val res = tts?.setLanguage(Locale("cs", "CZ"))
-            tts?.setSpeechRate(1.25f)
+            tts?.setSpeechRate(1.12f)
+            tts?.setPitch(0.95f)
             isTtsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
             tts?.speak("Dabing připraven", TextToSpeech.QUEUE_FLUSH, null, "init")
         }
@@ -99,7 +102,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
         serviceScope.launch {
             while (isActive) {
-                delay(900)
+                delay(600)
                 val now = System.currentTimeMillis()
                 if (!isProcessing && now >= busyUntilTime) {
                     captureAndProcess()
@@ -128,8 +131,6 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             val w = fullBitmap.width
             val h = fullBitmap.height
 
-            // Presny vyrez podle fotky z Chiaki (nalezato):
-            // Svisle 65 % az 92 % vysky, vodorovne 12 % az 80 % sirky (odrizne cas hovoru vpravo)
             val cropLeft = (w * 0.12).toInt()
             val cropWidth = (w * 0.68).toInt()
             val cropTop = (h * 0.65).toInt()
@@ -161,7 +162,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
                             val czechText = translateOffline(rawText)
                             if (czechText.isNotBlank() && isTtsReady) {
                                 lastSpokenSubtitle = rawText
-                                val estimatedDuration = (czechText.length * 55L).coerceIn(1200L, 5000L)
+                                val estimatedDuration = (czechText.length * 60L).coerceIn(1100L, 4800L)
                                 busyUntilTime = System.currentTimeMillis() + estimatedDuration
                                 tts?.speak(czechText, TextToSpeech.QUEUE_FLUSH, null, "sub_id")
                             }
