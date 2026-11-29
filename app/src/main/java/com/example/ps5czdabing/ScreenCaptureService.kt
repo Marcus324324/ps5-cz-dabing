@@ -13,6 +13,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
@@ -72,8 +73,22 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             val res = tts?.setLanguage(Locale("cs", "CZ"))
-            tts?.setSpeechRate(1.30f)
+            tts?.setSpeechRate(1.22f)
             tts?.setPitch(0.95f)
+
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+
+                override fun onDone(utteranceId: String?) {
+                    busyUntilTime = 0L
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    busyUntilTime = 0L
+                }
+            })
+
             isTtsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
             tts?.speak("Dabing připraven", TextToSpeech.QUEUE_FLUSH, null, "init")
         }
@@ -102,7 +117,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
         serviceScope.launch {
             while (isActive) {
-                delay(400)
+                delay(450)
                 val now = System.currentTimeMillis()
                 if (!isProcessing && now >= busyUntilTime) {
                     captureAndProcess()
@@ -162,8 +177,8 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
                             val czechText = translateOffline(rawText)
                             if (czechText.isNotBlank() && isTtsReady) {
                                 lastSpokenSubtitle = rawText
-                                val estimatedDuration = (czechText.length * 38L).coerceIn(800L, 2800L)
-                                busyUntilTime = System.currentTimeMillis() + estimatedDuration
+                                val safetyTimeout = (czechText.length * 48L).coerceIn(1200L, 4200L)
+                                busyUntilTime = System.currentTimeMillis() + safetyTimeout
                                 tts?.speak(czechText, TextToSpeech.QUEUE_FLUSH, null, "sub_id")
                             }
                             isProcessing = false
