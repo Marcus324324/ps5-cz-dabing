@@ -177,6 +177,7 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
     private fun translateWithGemini(englishText: String): String {
         return try {
             com.google.android.gms.tasks.Tasks.await(offlineTranslator.downloadModelIfNeeded())
+
             com.google.android.gms.tasks.Tasks.await(offlineTranslator.translate(englishText))
         } catch (e: Exception) {
             "Stahuji slovnik"
