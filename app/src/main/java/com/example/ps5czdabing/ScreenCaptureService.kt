@@ -96,7 +96,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
         serviceScope.launch {
             while (isActive) {
-                delay(1100)
+                delay(1000)
                 if (!isProcessing) {
                     captureAndProcess()
                 }
@@ -109,30 +109,34 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         isProcessing = true
         try {
             val planes = image.planes
-            val buffer = planes[0].buffer
-            val pixelStride = planes[0].pixelStride
-            val rowStride = planes[0].rowStride
-            val rowPadding = rowStride - pixelStride * screenWidth
+            val buffer = planes.buffer
+            val pixelStride = planes.pixelStride
+            val rowStride = planes.rowStride
+            val rowPadding = rowStride - pixelStride * image.width
 
             val fullBitmap = Bitmap.createBitmap(
-                screenWidth + rowPadding / pixelStride,
-                screenHeight,
+                image.width + rowPadding / pixelStride,
+                image.height,
                 Bitmap.Config.ARGB_8888
             )
             fullBitmap.copyPixelsFromBuffer(buffer)
 
-            // Orizne jen prostrednich 70 % sirky a spodnich 25 % vysky (ignoruje HUD v rozich)
-            val cropLeft = (screenWidth * 0.15).toInt()
-            val cropWidth = (screenWidth * 0.70).toInt()
-            val cropTop = (fullBitmap.height * 0.75).toInt()
-            val cropHeight = fullBitmap.height - cropTop
+            // Pouzije aktualni sirku a vysku snimku (funguje na vysku i nalezato v PS Remote Play)
+            val actualWidth = fullBitmap.width
+            val actualHeight = fullBitmap.height
+
+            // Orizne prostrednich 80 % sirky a spodnich 32 % vysky (optimalni pro titulky v GTA)
+            val cropLeft = (actualWidth * 0.10).toInt()
+            val cropWidth = (actualWidth * 0.80).toInt()
+            val cropTop = (actualHeight * 0.68).toInt()
+            val cropHeight = actualHeight - cropTop
 
             val subtitleBitmap = Bitmap.createBitmap(
                 fullBitmap,
                 cropLeft.coerceAtLeast(0),
                 cropTop.coerceAtLeast(0),
-                cropWidth.coerceAtMost(fullBitmap.width - cropLeft),
-                cropHeight.coerceAtMost(fullBitmap.height - cropTop)
+                cropWidth.coerceAtMost(actualWidth - cropLeft),
+                cropHeight.coerceAtMost(actualHeight - cropTop)
             )
             fullBitmap.recycle()
 
@@ -166,7 +170,6 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    // Ocisti text od typickych OCR chyb a prebytecnych mezer
     private fun cleanOcrText(text: String): String {
         return text
             .replace("\n", " ")
@@ -175,22 +178,19 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             .trim()
     }
 
-    // Overi, ze jde o skutecnou vetu a ne o herní ikony, cisla nebo sum z textur
+    // Mírnější filtr přizpůsobený pro herní dialogy a jména postav v GTA
     private fun isValidSentence(text: String): Boolean {
-        if (text.length < 10) return false
+        if (text.length < 6) return false
         val letters = text.count { it.isLetter() }
-        val digitsAndSymbols = text.count { !it.isLetter() && !it.isWhitespace() && it !in listOf('.', ',', '!', '?', '\'', '-', ':') }
+        // Alespon 60 % textu musi byt pismena (odfiltruje cista cisla a ikony)
+        if (letters < text.length * 0.60) return false
 
-        // Musi obsahovat prevazne pismena a minimum podivnych znaku
-        if (letters < text.length * 0.75) return false
-        if (digitsAndSymbols > 2) return false
-
-        // Musi obsahovat alespon 2 slova o delce minimalne 2 pismena
-        val realWords = text.split(" ").count { word -> word.count { it.isLetter() } >= 2 }
-        return realWords >= 2
+        // Alespon 1 skutecne slovo o delce minimalne 3 pismena
+        val hasWord = text.split(" ").any { word -> word.count { it.isLetter() } >= 3 }
+        return hasWord
     }
 
-    // Porovna podobnost dvou textu (vrati true, pokud jsou shodne z 80 % a vice)
+    // Porovna podobnost dvou textu (ignoruje drobne odchylky o 1-2 pismenka)
     private fun isSimilar(a: String, b: String): Boolean {
         if (b.isEmpty()) return false
         val s1 = a.lowercase()
@@ -207,8 +207,8 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
     private fun levenshteinDistance(s1: String, s2: String): Int {
         val dp = IntArray(s2.length + 1) { it }
         for (i in 1..s1.length) {
-            var prev = dp[0]
-            dp[0] = i
+            var prev = dp
+            dp = i
             for (j in 1..s2.length) {
                 val temp = dp[j]
                 dp[j] = if (s1[i - 1] == s2[j - 1]) prev else 1 + minOf(prev, dp[j], dp[j - 1])
@@ -231,7 +231,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             Tasks.await(offlineTranslator.downloadModelIfNeeded())
             Tasks.await(offlineTranslator.translate(englishText))
         } catch (e: Exception) {
-            ""
+            "Stahuji slovník"
         }
     }
 
