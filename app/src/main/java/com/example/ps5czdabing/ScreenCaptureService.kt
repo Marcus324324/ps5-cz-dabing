@@ -109,9 +109,9 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         isProcessing = true
         try {
             val planes = image.planes
-            val buffer = planes.buffer
-            val pixelStride = planes.pixelStride
-            val rowStride = planes.rowStride
+            val buffer = planes[0].buffer
+            val pixelStride = planes[0].pixelStride
+            val rowStride = planes[0].rowStride
             val rowPadding = rowStride - pixelStride * image.width
 
             val fullBitmap = Bitmap.createBitmap(
@@ -121,11 +121,9 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             )
             fullBitmap.copyPixelsFromBuffer(buffer)
 
-            // Pouzije aktualni sirku a vysku snimku (funguje na vysku i nalezato v PS Remote Play)
             val actualWidth = fullBitmap.width
             val actualHeight = fullBitmap.height
 
-            // Orizne prostrednich 80 % sirky a spodnich 32 % vysky (optimalni pro titulky v GTA)
             val cropLeft = (actualWidth * 0.10).toInt()
             val cropWidth = (actualWidth * 0.80).toInt()
             val cropTop = (actualHeight * 0.68).toInt()
@@ -178,19 +176,15 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             .trim()
     }
 
-    // Mírnější filtr přizpůsobený pro herní dialogy a jména postav v GTA
     private fun isValidSentence(text: String): Boolean {
         if (text.length < 6) return false
         val letters = text.count { it.isLetter() }
-        // Alespon 60 % textu musi byt pismena (odfiltruje cista cisla a ikony)
         if (letters < text.length * 0.60) return false
 
-        // Alespon 1 skutecne slovo o delce minimalne 3 pismena
         val hasWord = text.split(" ").any { word -> word.count { it.isLetter() } >= 3 }
         return hasWord
     }
 
-    // Porovna podobnost dvou textu (ignoruje drobne odchylky o 1-2 pismenka)
     private fun isSimilar(a: String, b: String): Boolean {
         if (b.isEmpty()) return false
         val s1 = a.lowercase()
@@ -207,8 +201,8 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
     private fun levenshteinDistance(s1: String, s2: String): Int {
         val dp = IntArray(s2.length + 1) { it }
         for (i in 1..s1.length) {
-            var prev = dp
-            dp = i
+            var prev = dp[0]
+            dp[0] = i
             for (j in 1..s2.length) {
                 val temp = dp[j]
                 dp[j] = if (s1[i - 1] == s2[j - 1]) prev else 1 + minOf(prev, dp[j], dp[j - 1])
