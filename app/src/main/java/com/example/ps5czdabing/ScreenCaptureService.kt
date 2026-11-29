@@ -16,17 +16,16 @@ import android.speech.tts.TextToSpeech
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.TranslatorOptions
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.*
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.Locale
+import kotlin.math.max
 
 class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
@@ -38,9 +37,6 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    private val httpClient = OkHttpClient.Builder().connectTimeout(25, java.util.concurrent.TimeUnit.SECONDS).readTimeout(25, java.util.concurrent.TimeUnit.SECONDS).build()
-
-
 
     private var lastSpokenSubtitle = ""
     private var isProcessing = false
@@ -73,12 +69,11 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             val res = tts?.setLanguage(Locale("cs", "CZ"))
             tts?.setSpeechRate(1.15f)
             isTtsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
-            tts?.speak("Dabing pripraven",TextToSpeech.QUEUE_FLUSH, null, "init")
+            tts?.speak("Dabing připraven", TextToSpeech.QUEUE_FLUSH, null, "init")
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-       
         val resultCode = intent?.getIntExtra("RESULT_CODE", Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         @Suppress("DEPRECATION")
         val data: Intent? = intent?.getParcelableExtra("DATA")
@@ -101,7 +96,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
         serviceScope.launch {
             while (isActive) {
-                delay(900)
+                delay(1100)
                 if (!isProcessing) {
                     captureAndProcess()
                 }
@@ -126,24 +121,33 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             )
             fullBitmap.copyPixelsFromBuffer(buffer)
 
-            // Orizne spodni 28 procent obrazovky kde byvaji titulky
-            val cropTop = (fullBitmap.height * 0.65).toInt()
-val cropHeight = fullBitmap.height - cropTop
-val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.width, cropHeight)
+            // Orizne jen prostrednich 70 % sirky a spodnich 25 % vysky (ignoruje HUD v rozich)
+            val cropLeft = (screenWidth * 0.15).toInt()
+            val cropWidth = (screenWidth * 0.70).toInt()
+            val cropTop = (fullBitmap.height * 0.75).toInt()
+            val cropHeight = fullBitmap.height - cropTop
+
+            val subtitleBitmap = Bitmap.createBitmap(
+                fullBitmap,
+                cropLeft.coerceAtLeast(0),
+                cropTop.coerceAtLeast(0),
+                cropWidth.coerceAtMost(fullBitmap.width - cropLeft),
+                cropHeight.coerceAtMost(fullBitmap.height - cropTop)
+            )
             fullBitmap.recycle()
 
             val inputImage = InputImage.fromBitmap(subtitleBitmap, 0)
             recognizer.process(inputImage)
                 .addOnSuccessListener { visionText ->
                     subtitleBitmap.recycle()
-                    val rawText = visionText.text.replace("\n", " ").trim()
-                    if (rawText.length > 12 && !isSimilar(rawText, lastSpokenSubtitle)) {
-                       
+                    val rawText = cleanOcrText(visionText.text)
+
+                    if (isValidSentence(rawText) && !isSimilar(rawText, lastSpokenSubtitle)) {
                         serviceScope.launch {
-                            val czechText = translateWithGemini(rawText)
+                            val czechText = translateOffline(rawText)
                             if (czechText.isNotBlank() && isTtsReady) {
                                 lastSpokenSubtitle = rawText
-                                tts?.speak(czechText, TextToSpeech.QUEUE_ADD, null, "sub_id")
+                                tts?.speak(czechText, TextToSpeech.QUEUE_FLUSH, null, "sub_id")
                             }
                             isProcessing = false
                         }
@@ -162,29 +166,74 @@ val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.widt
         }
     }
 
+    // Ocisti text od typickych OCR chyb a prebytecnych mezer
+    private fun cleanOcrText(text: String): String {
+        return text
+            .replace("\n", " ")
+            .replace("|", "I")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    // Overi, ze jde o skutecnou vetu a ne o herní ikony, cisla nebo sum z textur
+    private fun isValidSentence(text: String): Boolean {
+        if (text.length < 10) return false
+        val letters = text.count { it.isLetter() }
+        val digitsAndSymbols = text.count { !it.isLetter() && !it.isWhitespace() && it !in listOf('.', ',', '!', '?', '\'', '-', ':') }
+
+        // Musi obsahovat prevazne pismena a minimum podivnych znaku
+        if (letters < text.length * 0.75) return false
+        if (digitsAndSymbols > 2) return false
+
+        // Musi obsahovat alespon 2 slova o delce minimalne 2 pismena
+        val realWords = text.split(" ").count { word -> word.count { it.isLetter() } >= 2 }
+        return realWords >= 2
+    }
+
+    // Porovna podobnost dvou textu (vrati true, pokud jsou shodne z 80 % a vice)
     private fun isSimilar(a: String, b: String): Boolean {
         if (b.isEmpty()) return false
-        return a.equals(b, ignoreCase = true)
-    }
-   private val offlineTranslator by lazy {
-        val options = com.google.mlkit.nl.translate.TranslatorOptions.Builder()
-            .setSourceLanguage(com.google.mlkit.nl.translate.TranslateLanguage.ENGLISH)
-            .setTargetLanguage(com.google.mlkit.nl.translate.TranslateLanguage.CZECH)
-            .build()
-        com.google.mlkit.nl.translate.Translation.getClient(options)
+        val s1 = a.lowercase()
+        val s2 = b.lowercase()
+        if (s1 == s2) return true
+
+        val maxLen = max(s1.length, s2.length)
+        if (maxLen == 0) return true
+        val distance = levenshteinDistance(s1, s2)
+        val similarity = 1.0 - (distance.toDouble() / maxLen)
+        return similarity >= 0.80
     }
 
-    private fun translateWithGemini(englishText: String): String {
-        return try {
-            com.google.android.gms.tasks.Tasks.await(offlineTranslator.downloadModelIfNeeded())
-
-            com.google.android.gms.tasks.Tasks.await(offlineTranslator.translate(englishText))
-        } catch (e: Exception) {
-            "Stahuji slovnik"
+    private fun levenshteinDistance(s1: String, s2: String): Int {
+        val dp = IntArray(s2.length + 1) { it }
+        for (i in 1..s1.length) {
+            var prev = dp[0]
+            dp[0] = i
+            for (j in 1..s2.length) {
+                val temp = dp[j]
+                dp[j] = if (s1[i - 1] == s2[j - 1]) prev else 1 + minOf(prev, dp[j], dp[j - 1])
+                prev = temp
+            }
         }
-}
-    
-        
+        return dp[s2.length]
+    }
+
+    private val offlineTranslator by lazy {
+        val options = TranslatorOptions.Builder()
+            .setSourceLanguage(TranslateLanguage.ENGLISH)
+            .setTargetLanguage(TranslateLanguage.CZECH)
+            .build()
+        Translation.getClient(options)
+    }
+
+    private fun translateOffline(englishText: String): String {
+        return try {
+            Tasks.await(offlineTranslator.downloadModelIfNeeded())
+            Tasks.await(offlineTranslator.translate(englishText))
+        } catch (e: Exception) {
+            ""
+        }
+    }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
