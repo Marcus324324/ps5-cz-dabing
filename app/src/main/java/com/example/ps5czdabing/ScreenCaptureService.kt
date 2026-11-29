@@ -96,7 +96,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
         serviceScope.launch {
             while (isActive) {
-                delay(1000)
+                delay(1100)
                 if (!isProcessing) {
                     captureAndProcess()
                 }
@@ -109,9 +109,9 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         isProcessing = true
         try {
             val planes = image.planes
-            val buffer = planes[0].buffer
-            val pixelStride = planes[0].pixelStride
-            val rowStride = planes[0].rowStride
+            val buffer = planes.buffer
+            val pixelStride = planes.pixelStride
+            val rowStride = planes.rowStride
             val rowPadding = rowStride - pixelStride * image.width
 
             val fullBitmap = Bitmap.createBitmap(
@@ -121,30 +121,20 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             )
             fullBitmap.copyPixelsFromBuffer(buffer)
 
-            val actualWidth = fullBitmap.width
-            val actualHeight = fullBitmap.height
-
-            val cropLeft = (actualWidth * 0.10).toInt()
-            val cropWidth = (actualWidth * 0.80).toInt()
-            val cropTop = (actualHeight * 0.68).toInt()
-            val cropHeight = actualHeight - cropTop
-
-            val subtitleBitmap = Bitmap.createBitmap(
-                fullBitmap,
-                cropLeft.coerceAtLeast(0),
-                cropTop.coerceAtLeast(0),
-                cropWidth.coerceAtMost(actualWidth - cropLeft),
-                cropHeight.coerceAtMost(actualHeight - cropTop)
-            )
+            // Siroky orez spodni casti obrazovky (od 58 % vysky dolu), aby zachytil titulky i v Chiaki
+            val cropTop = (fullBitmap.height * 0.58).toInt()
+            val cropHeight = fullBitmap.height - cropTop
+            val subtitleBitmap = Bitmap.createBitmap(fullBitmap, 0, cropTop, fullBitmap.width, cropHeight)
             fullBitmap.recycle()
 
             val inputImage = InputImage.fromBitmap(subtitleBitmap, 0)
             recognizer.process(inputImage)
                 .addOnSuccessListener { visionText ->
                     subtitleBitmap.recycle()
-                    val rawText = cleanOcrText(visionText.text)
+                    val rawText = visionText.text.replace("\n", " ").replace(Regex("\\s+"), " ").trim()
 
-                    if (isValidSentence(rawText) && !isSimilar(rawText, lastSpokenSubtitle)) {
+                    // Jednoducha kontrola delky + chytra ochrana proti opakovani (75% shoda)
+                    if (rawText.length > 8 && !isSimilar(rawText, lastSpokenSubtitle)) {
                         serviceScope.launch {
                             val czechText = translateOffline(rawText)
                             if (czechText.isNotBlank() && isTtsReady) {
@@ -168,23 +158,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun cleanOcrText(text: String): String {
-        return text
-            .replace("\n", " ")
-            .replace("|", "I")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-    }
-
-    private fun isValidSentence(text: String): Boolean {
-        if (text.length < 6) return false
-        val letters = text.count { it.isLetter() }
-        if (letters < text.length * 0.60) return false
-
-        val hasWord = text.split(" ").any { word -> word.count { it.isLetter() } >= 3 }
-        return hasWord
-    }
-
+    // Porovna podobnost dvou textu (ignoruje drobne odchylky o par znaku, takze se titulek neopakuje)
     private fun isSimilar(a: String, b: String): Boolean {
         if (b.isEmpty()) return false
         val s1 = a.lowercase()
@@ -195,14 +169,14 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         if (maxLen == 0) return true
         val distance = levenshteinDistance(s1, s2)
         val similarity = 1.0 - (distance.toDouble() / maxLen)
-        return similarity >= 0.80
+        return similarity >= 0.75
     }
 
     private fun levenshteinDistance(s1: String, s2: String): Int {
         val dp = IntArray(s2.length + 1) { it }
         for (i in 1..s1.length) {
-            var prev = dp[0]
-            dp[0] = i
+            var prev = dp
+            dp = i
             for (j in 1..s2.length) {
                 val temp = dp[j]
                 dp[j] = if (s1[i - 1] == s2[j - 1]) prev else 1 + minOf(prev, dp[j], dp[j - 1])
