@@ -26,6 +26,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.*
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.min
 
 class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
@@ -41,8 +42,8 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
     private var lastSpokenSubtitle = ""
     private var isProcessing = false
     private var busyUntilTime = 0L
-    private var screenWidth = 1080
-    private var screenHeight = 2400
+    private var captureWidth = 2400
+    private var captureHeight = 1080
     private var screenDensity = 420
 
     override fun onCreate() {
@@ -60,8 +61,9 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         wm.defaultDisplay.getRealMetrics(metrics)
-        screenWidth = metrics.widthPixels
-        screenHeight = metrics.heightPixels
+        // Vzdy nastavi rozliseni nalezato (sirsi strana = sirka), protoze hra v Chiaki bezi nalezato
+        captureWidth = max(metrics.widthPixels, metrics.heightPixels)
+        captureHeight = min(metrics.widthPixels, metrics.heightPixels)
         screenDensity = metrics.densityDpi
     }
 
@@ -88,9 +90,9 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun startCaptureLoop() {
-        imageReader = ImageReader.newInstance(screenWidth, screenHeight, PixelFormat.RGBA_8888, 2)
+        imageReader = ImageReader.newInstance(captureWidth, captureHeight, PixelFormat.RGBA_8888, 2)
         virtualDisplay = mediaProjection?.createVirtualDisplay(
-            "PS5Capture", screenWidth, screenHeight, screenDensity,
+            "PS5Capture", captureWidth, captureHeight, screenDensity,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             imageReader?.surface, null, null
         )
@@ -126,12 +128,12 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             val w = fullBitmap.width
             val h = fullBitmap.height
 
-            // Presny orez na obdelnik s titulky v Chiaki:
-            // Odstrani pravy roh (cas hovoru 00:03), levy roh i cihlovou zed uprostred
-            val cropLeft = (w * 0.16).toInt()
-            val cropWidth = (w * 0.66).toInt()
-            val cropTop = (h * 0.74).toInt()
-            val cropHeight = (h * 0.20).toInt()
+            // Presny vyrez podle fotky z Chiaki (nalezato):
+            // Svisle 65 % az 92 % vysky, vodorovne 12 % az 80 % sirky (odrizne cas hovoru vpravo)
+            val cropLeft = (w * 0.12).toInt()
+            val cropWidth = (w * 0.68).toInt()
+            val cropTop = (h * 0.65).toInt()
+            val cropHeight = (h * 0.27).toInt()
 
             val subtitleBitmap = Bitmap.createBitmap(
                 fullBitmap,
@@ -146,14 +148,12 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             recognizer.process(inputImage)
                 .addOnSuccessListener { visionText ->
                     subtitleBitmap.recycle()
-                    // Odstrani casy typu 00:03 a prebytecne mezery
                     val rawText = visionText.text
                         .replace("\n", " ")
                         .replace(Regex("\\b\\d{1,2}:\\d{2}\\b"), "")
                         .replace(Regex("\\s+"), " ")
                         .trim()
 
-                    // Overi, ze jde o skutecnou vetu (alespon 2 slova s pismeny)
                     val wordsCount = rawText.split(" ").count { word -> word.count { it.isLetter() } >= 2 }
 
                     if (rawText.length >= 10 && wordsCount >= 2 && !isSimilar(rawText, lastSpokenSubtitle)) {
