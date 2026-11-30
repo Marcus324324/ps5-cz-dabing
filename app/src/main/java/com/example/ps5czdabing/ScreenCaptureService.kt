@@ -29,13 +29,20 @@ import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
-class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
+class ScreenCaptureService : Service() {
 
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
-    private var tts: TextToSpeech? = null
-    private var isTtsReady = false
+
+    private var maleTts: TextToSpeech? = null
+    private var femaleTts: TextToSpeech? = null
+    private var isMaleReady = false
+    private var isFemaleReady = false
+
+    private var useMaleNext = true
+    private var lastSpeaker = ""
+    private var lastSpeechEndTime = 0L
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -48,14 +55,20 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
     private var captureHeight = 1080
     private var screenDensity = 420
 
+    // Známá ženská jména v titulcích (pro přesné určení hlasu)
+    private val femaleNames = setOf(
+        "lucia", "woman", "girl", "lady", "female", "mother", "mom", "sister",
+        "wife", "girlfriend", "queen", "princess", "actress", "waitress", "nurse"
+    )
+
     override fun onCreate() {
         super.onCreate()
-        tts = TextToSpeech(this, this)
+        initDualTts()
         createNotificationChannel()
 
         val notification = NotificationCompat.Builder(this, "dabing_channel")
-            .setContentTitle("PS5 CZ Dabing aktivní")
-            .setContentText("Snímám titulky ve spodní části obrazovky...")
+            .setContentTitle("PS5 CZ Dabing aktivní (Auto M/Ž)")
+            .setContentText("Snímám titulky a střídám hlasy...")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
 
@@ -70,28 +83,44 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         screenDensity = metrics.densityDpi
     }
 
-    override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            val res = tts?.setLanguage(Locale("cs", "CZ"))
-            tts?.setSpeechRate(1.22f)
-            tts?.setPitch(0.95f)
-
-            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {}
-
-                override fun onDone(utteranceId: String?) {
-                    busyUntilTime = 0L
-                }
-
-                @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) {
-                    busyUntilTime = 0L
-                }
-            })
-
-            isTtsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
-            tts?.speak("Dabing připraven", TextToSpeech.QUEUE_FLUSH, null, "init")
+    private fun initDualTts() {
+        val progressListener = object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {
+                busyUntilTime = 0L
+                lastSpeechEndTime = System.currentTimeMillis()
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                busyUntilTime = 0L
+                lastSpeechEndTime = System.currentTimeMillis()
+            }
         }
+
+        // 1. Mužský hlas (Next-gen Kaldi - Jirka)
+        maleTts = TextToSpeech(this, { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val res = maleTts?.setLanguage(Locale("cs", "CZ"))
+                maleTts?.setSpeechRate(1.22f)
+                maleTts?.setPitch(0.95f)
+                maleTts?.setOnUtteranceProgressListener(progressListener)
+                isMaleReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
+                if (isMaleReady) {
+                    maleTts?.speak("Dabing připraven", TextToSpeech.QUEUE_FLUSH, null, "init_m")
+                }
+            }
+        }, "org.k2fsa.sherpa.onnx.tts.engine")
+
+        // 2. Ženský hlas (Google TTS)
+        femaleTts = TextToSpeech(this, { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val res = femaleTts?.setLanguage(Locale("cs", "CZ"))
+                femaleTts?.setSpeechRate(1.22f)
+                femaleTts?.setPitch(1.02f)
+                femaleTts?.setOnUtteranceProgressListener(progressListener)
+                isFemaleReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
+            }
+        }, "com.google.android.tts")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -129,6 +158,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
     private fun captureAndProcess() {
         val image = imageReader?.acquireLatestImage() ?: return
         isProcessing = true
+
         try {
             val plane = image.planes.first()
             val buffer = plane.buffer
@@ -164,6 +194,7 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
             recognizer.process(inputImage)
                 .addOnSuccessListener { visionText ->
                     subtitleBitmap.recycle()
+
                     val rawText = visionText.text
                         .replace("\n", " ")
                         .replace(Regex("\\b\\d{1,2}:\\d{2}\\b"), "")
@@ -174,12 +205,16 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
 
                     if (rawText.length >= 10 && wordsCount >= 2 && !isSimilar(rawText, lastSpokenSubtitle)) {
                         serviceScope.launch {
-                            val czechText = translateOffline(rawText)
-                            if (czechText.isNotBlank() && isTtsReady) {
+                            // Rozpoznání mluvčího a očištění textu před překladem
+                            val parsed = parseSpeakerAndText(rawText)
+                            val czechText = translateOffline(parsed.cleanText)
+
+                            if (czechText.isNotBlank() && (isMaleReady || isFemaleReady)) {
                                 lastSpokenSubtitle = rawText
                                 val safetyTimeout = (czechText.length * 48L).coerceIn(1200L, 4200L)
                                 busyUntilTime = System.currentTimeMillis() + safetyTimeout
-                                tts?.speak(czechText, TextToSpeech.QUEUE_FLUSH, null, "sub_id")
+
+                                speakWithSelectedVoice(czechText, parsed.speakerName)
                             }
                             isProcessing = false
                         }
@@ -198,55 +233,18 @@ class ScreenCaptureService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun isSimilar(a: String, b: String): Boolean {
-        if (b.isEmpty()) return false
-        val s1 = a.lowercase()
-        val s2 = b.lowercase()
-        if (s1 == s2) return true
+    private data class ParsedSubtitle(val speakerName: String, val cleanText: String)
 
-        val set1 = s1.split(" ").filter { it.length > 1 }.toSet()
-        val set2 = s2.split(" ").filter { it.length > 1 }.toSet()
-        if (set1.isEmpty() || set2.isEmpty()) return s1 == s2
-
-        val commonWords = set1.intersect(set2).size
-        val similarity = commonWords.toDouble() / max(set1.size, set2.size)
-        return similarity >= 0.70
-    }
-
-    private val offlineTranslator by lazy {
-        val options = TranslatorOptions.Builder()
-            .setSourceLanguage(TranslateLanguage.ENGLISH)
-            .setTargetLanguage(TranslateLanguage.CZECH)
-            .build()
-        Translation.getClient(options)
-    }
-
-    private fun translateOffline(englishText: String): String {
-        return try {
-            Tasks.await(offlineTranslator.downloadModelIfNeeded())
-            Tasks.await(offlineTranslator.translate(englishText))
-        } catch (e: Exception) {
-            "Stahuji slovník"
+    private fun parseSpeakerAndText(raw: String): ParsedSubtitle {
+        val colonIndex = raw.indexOf(':')
+        // Pokud je na začátku jméno mluvčího (max 18 znaků před dvojtečkou)
+        if (colonIndex in 2..18) {
+            val possibleName = raw.substring(0, colonIndex).trim()
+            val rest = raw.substring(colonIndex + 1).trim()
+            if (rest.length >= 4 && possibleName.all { it.isLetter() || it == ' ' || it == '.' }) {
+                return ParsedSubtitle(possibleName.lowercase(), rest)
+            }
         }
+        return ParsedSubtitle("", raw)
     }
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel("dabing_channel", "PS5 CZ Dabing", NotificationManager.IMPORTANCE_LOW)
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(channel)
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        serviceScope.cancel()
-        virtualDisplay?.release()
-        imageReader?.close()
-        mediaProjection?.stop()
-        tts?.stop()
-        tts?.shutdown()
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
-}
