@@ -55,7 +55,6 @@ class ScreenCaptureService : Service() {
     private var captureHeight = 1080
     private var screenDensity = 420
 
-    // Známá ženská jména v titulcích (pro přesné určení hlasu)
     private val femaleNames = setOf(
         "lucia", "woman", "girl", "lady", "female", "mother", "mom", "sister",
         "wife", "girlfriend", "queen", "princess", "actress", "waitress", "nurse"
@@ -97,7 +96,6 @@ class ScreenCaptureService : Service() {
             }
         }
 
-        // 1. Mužský hlas (Next-gen Kaldi - Jirka)
         maleTts = TextToSpeech(this, { status ->
             if (status == TextToSpeech.SUCCESS) {
                 val res = maleTts?.setLanguage(Locale("cs", "CZ"))
@@ -111,7 +109,6 @@ class ScreenCaptureService : Service() {
             }
         }, "org.k2fsa.sherpa.onnx.tts.engine")
 
-        // 2. Ženský hlas (Google TTS)
         femaleTts = TextToSpeech(this, { status ->
             if (status == TextToSpeech.SUCCESS) {
                 val res = femaleTts?.setLanguage(Locale("cs", "CZ"))
@@ -154,7 +151,6 @@ class ScreenCaptureService : Service() {
             }
         }
     }
-
     private fun captureAndProcess() {
         val image = imageReader?.acquireLatestImage() ?: return
         isProcessing = true
@@ -205,7 +201,6 @@ class ScreenCaptureService : Service() {
 
                     if (rawText.length >= 10 && wordsCount >= 2 && !isSimilar(rawText, lastSpokenSubtitle)) {
                         serviceScope.launch {
-                            // Rozpoznání mluvčího a očištění textu před překladem
                             val parsed = parseSpeakerAndText(rawText)
                             val czechText = translateOffline(parsed.cleanText)
 
@@ -237,7 +232,6 @@ class ScreenCaptureService : Service() {
 
     private fun parseSpeakerAndText(raw: String): ParsedSubtitle {
         val colonIndex = raw.indexOf(':')
-        // Pokud je na začátku jméno mluvčího (max 18 znaků před dvojtečkou)
         if (colonIndex in 2..18) {
             val possibleName = raw.substring(0, colonIndex).trim()
             val rest = raw.substring(colonIndex + 1).trim()
@@ -248,3 +242,85 @@ class ScreenCaptureService : Service() {
         return ParsedSubtitle("", raw)
     }
 
+    private fun speakWithSelectedVoice(text: String, speaker: String) {
+        val now = System.currentTimeMillis()
+
+        if (speaker.isNotEmpty()) {
+            val isFemaleName = femaleNames.any { speaker.contains(it) } ||
+                    (speaker.endsWith("a") && speaker != "joshua" && speaker != "luca")
+            useMaleNext = !isFemaleName
+            lastSpeaker = speaker
+        } else {
+            if (lastSpeechEndTime > 0L && (now - lastSpeechEndTime) < 3500L) {
+                useMaleNext = !useMaleNext
+            } else {
+                useMaleNext = true
+            }
+            lastSpeaker = ""
+        }
+
+        if (useMaleNext && isMaleReady) {
+            maleTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sub_m")
+        } else if (!useMaleNext && isFemaleReady) {
+            femaleTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sub_f")
+        } else if (isMaleReady) {
+            maleTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sub_m")
+        } else if (isFemaleReady) {
+            femaleTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sub_f")
+        }
+    }
+
+    private fun isSimilar(a: String, b: String): Boolean {
+        if (b.isEmpty()) return false
+        val s1 = a.lowercase()
+        val s2 = b.lowercase()
+        if (s1 == s2) return true
+
+        val set1 = s1.split(" ").filter { it.length > 1 }.toSet()
+        val set2 = s2.split(" ").filter { it.length > 1 }.toSet()
+        if (set1.isEmpty() || set2.isEmpty()) return s1 == s2
+
+        val commonWords = set1.intersect(set2).size
+        val similarity = commonWords.toDouble() / max(set1.size, set2.size)
+        return similarity >= 0.70
+    }
+
+    private val offlineTranslator by lazy {
+        val options = TranslatorOptions.Builder()
+            .setSourceLanguage(TranslateLanguage.ENGLISH)
+            .setTargetLanguage(TranslateLanguage.CZECH)
+            .build()
+        Translation.getClient(options)
+    }
+
+    private fun translateOffline(englishText: String): String {
+        return try {
+            Tasks.await(offlineTranslator.downloadModelIfNeeded())
+            Tasks.await(offlineTranslator.translate(englishText))
+        } catch (e: Exception) {
+            "Stahuji slovník"
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel("dabing_channel", "PS5 CZ Dabing", NotificationManager.IMPORTANCE_LOW)
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(channel)
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        serviceScope.cancel()
+        virtualDisplay?.release()
+        imageReader?.close()
+        mediaProjection?.stop()
+        maleTts?.stop()
+        maleTts?.shutdown()
+        femaleTts?.stop()
+        femaleTts?.shutdown()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
