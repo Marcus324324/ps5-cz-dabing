@@ -20,6 +20,8 @@ import android.view.WindowManager
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.max
@@ -32,13 +34,16 @@ class TvSubtitleService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastShownText = ""
 
+    @Volatile
+    private var discoveredPhoneIp = ""
+
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
 
         val notification = NotificationCompat.Builder(this, "dabing_channel")
             .setContentTitle("PS5 CZ TV Titulky aktivní")
-            .setContentText("Přijímám živé české titulky z telefonu...")
+            .setContentText("Automaticky hledám mobil v síti...")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
 
@@ -66,7 +71,7 @@ class TvSubtitleService : Service() {
         }
 
         tvSubtitleView = TextView(this).apply {
-            text = "Čekám na titulky z telefonu..."
+            text = "Hledám mobil v domácí Wi-Fi..."
             setTextColor(Color.WHITE)
             textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
@@ -88,7 +93,7 @@ class TvSubtitleService : Service() {
         }
 
         windowManager?.addView(tvSubtitleView, params)
-        scheduleAutoHide(5000L)
+        scheduleAutoHide(6000L)
     }
 
     private val hideRunnable = Runnable {
@@ -113,32 +118,59 @@ class TvSubtitleService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val phoneIp = intent?.getStringExtra("PHONE_IP")?.trim() ?: ""
-        if (phoneIp.isNotEmpty()) {
-            startPollingFromPhone(phoneIp)
-        }
+        discoveredPhoneIp = intent?.getStringExtra("PHONE_IP")?.trim() ?: ""
+        startAutoDiscoveryListener()
+        startPollingFromPhone()
         return START_NOT_STICKY
     }
 
-    private fun startPollingFromPhone(phoneIp: String) {
+    private fun startAutoDiscoveryListener() {
         serviceScope.launch {
-            val targetUrl = "http://$phoneIp:8765/subtitle"
-            while (isActive) {
-                try {
-                    val conn = URL(targetUrl).openConnection() as HttpURLConnection
-                    conn.connectTimeout = 800
-                    conn.readTimeout = 800
-                    conn.requestMethod = "GET"
-
-                    if (conn.responseCode == 200) {
-                        val responseText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
-                        if (responseText != lastShownText) {
-                            lastShownText = responseText
-                            updateSubtitleOnScreen(responseText)
+            var socket: DatagramSocket? = null
+            try {
+                socket = DatagramSocket(8766)
+                socket.broadcast = true
+                val buf = ByteArray(128)
+                while (isActive) {
+                    val packet = DatagramPacket(buf, buf.size)
+                    socket.receive(packet)
+                    val msg = String(packet.data, 0, packet.length, Charsets.UTF_8)
+                    if (msg == "PS5_DABING_HERE") {
+                        val senderIp = packet.address.hostAddress ?: ""
+                        if (senderIp.isNotEmpty() && discoveredPhoneIp != senderIp) {
+                            discoveredPhoneIp = senderIp
+                            updateSubtitleOnScreen("Připojeno k mobilu ($senderIp)!")
                         }
                     }
-                    conn.disconnect()
-                } catch (_: Exception) {
+                }
+            } catch (_: Exception) {
+            } finally {
+                try { socket?.close() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private fun startPollingFromPhone() {
+        serviceScope.launch {
+            while (isActive) {
+                val ip = discoveredPhoneIp
+                if (ip.isNotEmpty()) {
+                    try {
+                        val conn = URL("http://$ip:8765/subtitle").openConnection() as HttpURLConnection
+                        conn.connectTimeout = 800
+                        conn.readTimeout = 800
+                        conn.requestMethod = "GET"
+
+                        if (conn.responseCode == 200) {
+                            val responseText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
+                            if (responseText != lastShownText) {
+                                lastShownText = responseText
+                                updateSubtitleOnScreen(responseText)
+                            }
+                        }
+                        conn.disconnect()
+                    } catch (_: Exception) {
+                    }
                 }
                 delay(350)
             }
