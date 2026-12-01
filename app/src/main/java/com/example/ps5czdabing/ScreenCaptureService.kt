@@ -33,6 +33,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.*
+import java.net.ServerSocket
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
@@ -60,6 +61,10 @@ class ScreenCaptureService : Service() {
     private var isProcessing = false
     private var busyUntilTime = 0L
 
+    @Volatile
+    private var latestTvSubtitle = ""
+    private var tvServerSocket: ServerSocket? = null
+
     private var captureWidth = 2400
     private var captureHeight = 1080
     private var screenDensity = 420
@@ -79,10 +84,11 @@ class ScreenCaptureService : Service() {
         super.onCreate()
         initDualTts()
         createNotificationChannel()
+        startTvBroadcastServer()
 
         val notification = NotificationCompat.Builder(this, "dabing_channel")
-            .setContentTitle("PS5 CZ Dabing aktivní (Auto M/Ž + CZ)")
-            .setContentText("Snímám titulky + tlačítko CZ pro celou obrazovku")
+            .setContentTitle("PS5 CZ Dabing + TV Vysílání")
+            .setContentText("Dabuji a odesílám titulky do TV na portu 8765")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
 
@@ -97,6 +103,35 @@ class ScreenCaptureService : Service() {
         screenDensity = metrics.densityDpi
 
         setupFloatingOverlay()
+    }
+
+    private fun startTvBroadcastServer() {
+        serviceScope.launch {
+            try {
+                tvServerSocket = ServerSocket(8765)
+                while (isActive) {
+                    val client = tvServerSocket?.accept() ?: break
+                    launch {
+                        try {
+                            client.getInputStream().bufferedReader().readLine()
+                            val body = latestTvSubtitle.toByteArray(Charsets.UTF_8)
+                            val header = "HTTP/1.1 200 OK\r\n" +
+                                    "Content-Type: text/plain; charset=UTF-8\r\n" +
+                                    "Content-Length: ${body.size}\r\n" +
+                                    "Connection: close\r\n\r\n"
+                            val out = client.getOutputStream()
+                            out.write(header.toByteArray(Charsets.UTF_8))
+                            out.write(body)
+                            out.flush()
+                        } catch (_: Exception) {
+                        } finally {
+                            try { client.close() } catch (_: Exception) {}
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun setupFloatingOverlay() {
@@ -121,7 +156,6 @@ class ScreenCaptureService : Service() {
             background = btnBg
             setPadding(28, 14, 28, 14)
         }
-
         val btnParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -233,7 +267,7 @@ class ScreenCaptureService : Service() {
                 maleTts?.setOnUtteranceProgressListener(progressListener)
                 isMaleReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
                 if (isMaleReady) {
-                    maleTts?.speak("Dabing připraven.", TextToSpeech.QUEUE_FLUSH, null, "init_m")
+                    maleTts?.speak("Dabing i televize připraveny.", TextToSpeech.QUEUE_FLUSH, null, "init_m")
                 }
             }
         }, "org.k2fsa.sherpa.onnx.tts.engine")
@@ -346,6 +380,7 @@ class ScreenCaptureService : Service() {
                                     translatedList.add(translateOffline(line))
                                 }
                                 val finalOutput = translatedList.joinToString("\n• ", prefix = "• ")
+                                latestTvSubtitle = finalOutput
                                 showTranslationCard(finalOutput, 9000L)
                                 isProcessing = false
                             }
@@ -369,6 +404,7 @@ class ScreenCaptureService : Service() {
 
                             if (czechText.isNotBlank() && (isMaleReady || isFemaleReady)) {
                                 lastSpokenSubtitle = rawText
+                                latestTvSubtitle = czechText
                                 val safetyTimeout = (czechText.length * 65L).coerceIn(1400L, 5500L)
                                 busyUntilTime = System.currentTimeMillis() + safetyTimeout
 
@@ -489,6 +525,7 @@ class ScreenCaptureService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         serviceScope.cancel()
+        try { tvServerSocket?.close() } catch (_: Exception) {}
         mainHandler.removeCallbacks(hideCardRunnable)
         overlayButton?.let { windowManager?.removeView(it) }
         overlayResultCard?.let { windowManager?.removeView(it) }
