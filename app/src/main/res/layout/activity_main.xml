@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://android.com"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="20dp">
+    android:background="#0D1117"
+    android:padding="16dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -12,96 +13,195 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="PS5 Živý Český AI Dabing + TV"
-            android:textSize="22sp"
+            android:text="PS5 CZ Dabing &amp; TV Titulky"
+            android:textColor="#FFFFFF"
+            android:textSize="21sp"
             android:textStyle="bold"
-            android:paddingBottom="12dp" />
+            android:paddingBottom="10dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="10dp">
+
+            <Button
+                android:id="@+id/btnModeTv"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Televize TCL"
+                android:backgroundTint="#2E7D32"
+                android:textColor="#FFFFFF"
+                android:layout_marginEnd="6dp" />
+
+            <Button
+                android:id="@+id/btnModePhone"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Telefon"
+                android:backgroundTint="#1E293B"
+                android:textColor="#FFFFFF"
+                android:layout_marginEnd="6dp" />
+
+            <Button
+                android:id="@+id/btnStop"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Stop"
+                android:backgroundTint="#C62828"
+                android:textColor="#FFFFFF" />
+        </LinearLayout>
 
         <TextView
-            android:id="@+id/tvDeviceIp"
+            android:id="@+id/tvConnectionState"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Wi-Fi IP tohoto zařízení: zjišťuji..."
+            android:text="Připraveno • Automatické párování přes Wi-Fi"
+            android:textColor="#4FC3F7"
+            android:textSize="14sp"
             android:textStyle="bold"
-            android:textColor="#1565C0"
-            android:paddingBottom="16dp" />
+            android:paddingBottom="10dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="#161B22"
+            android:padding="12dp"
+            android:layout_marginBottom="12dp">
+
+            <Switch
+                android:id="@+id/swDubbing"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:checked="true"
+                android:text="Český dabing (Auto M/Ž)"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnToggleSettings"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="API klíč"
+                android:backgroundTint="#1E293B"
+                android:textColor="#90CAF9" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/layoutApiSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="#161B22"
+            android:padding="12dp"
+            android:visibility="gone"
+            android:layout_marginBottom="12dp">
+
+            <EditText
+                android:id="@+id/etApiKey"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Gemini API klíč (AIzaSy...)"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#80FFFFFF"
+                android:inputType="textPassword"
+                android:layout_marginBottom="8dp" />
+
+            <Button
+                android:id="@+id/btnSaveKey"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Uložit API klíč"
+                android:backgroundTint="#1565C0"
+                android:textColor="#FFFFFF" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="1. Vložte váš Gemini API klíč:"
-            android:textStyle="bold" />
-
-        <EditText
-            android:id="@+id/etApiKey"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="AIzaSy..."
-            android:inputType="textPassword"
-            android:layout_marginBottom="12dp" />
-
-        <Button
-            android:id="@+id/btnSaveKey"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Uložit API klíč"
-            android:layout_marginBottom="20dp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="2. Režim MOBIL (Dabing + vysílání titulků do TV):"
-            android:textStyle="bold"
+            android:text="Kde mají být titulky na televizi (posuň prstem):"
+            android:textColor="#E2E8F0"
+            android:textSize="14sp"
             android:paddingBottom="8dp" />
 
-        <Button
-            android:id="@+id/btnStart"
+        <com.example.ps5czdabing.SubtitlePreviewView
+            android:id="@+id/subtitlePreview"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="SPUSTIT SNÍMÁNÍ A DABING"
-            android:backgroundTint="#2E7D32"
-            android:textColor="#FFFFFF"
-            android:layout_marginBottom="12dp" />
-
-        <Button
-            android:id="@+id/btnStop"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="ZASTAVIT DABING"
-            android:backgroundTint="#C62828"
-            android:textColor="#FFFFFF"
-            android:layout_marginBottom="20dp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="3. Režim TELEVIZE TCL (Přijímač živých titulků):"
-            android:textStyle="bold"
-            android:paddingBottom="6dp" />
-
-        <EditText
-            android:id="@+id/etPhoneIp"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Zadejte IP mobilu (např. 192.168.1.45)"
-            android:inputType="textUri"
+            android:layout_height="185dp"
             android:layout_marginBottom="10dp" />
 
-        <Button
-            android:id="@+id/btnStartTv"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="SPUSTIT TV TITULKY (TCL)"
-            android:backgroundTint="#1565C0"
+            android:orientation="horizontal"
+            android:layout_marginBottom="12dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Poloha českých titulků"
+                android:textColor="#FFFFFF"
+                android:background="#2E7D32"
+                android:gravity="center"
+                android:padding="12dp"
+                android:textStyle="bold"
+                android:layout_marginEnd="8dp" />
+
+            <Button
+                android:id="@+id/btnLockPosition"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Odemčeno"
+                android:backgroundTint="#1E293B"
+                android:textColor="#4CAF50" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvWidthLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Šířka titulků: 75 %"
             android:textColor="#FFFFFF"
-            android:layout_marginBottom="16dp" />
+            android:textSize="14sp" />
+
+        <SeekBar
+            android:id="@+id/seekWidth"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="60"
+            android:progress="35"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:id="@+id/tvFontSizeLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Velikost písma: 100 %"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp" />
+
+        <SeekBar
+            android:id="@+id/seekFontSize"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100"
+            android:progress="40"
+            android:layout_marginBottom="14dp" />
 
         <TextView
             android:id="@+id/tvStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Stav: Připraveno."
-            android:textSize="14sp" />
+            android:text="Stav: Připraveno. V TV klikni na Televize TCL, v mobilu na Telefon."
+            android:textColor="#94A3B8"
+            android:textSize="13sp" />
 
     </LinearLayout>
 </ScrollView>
