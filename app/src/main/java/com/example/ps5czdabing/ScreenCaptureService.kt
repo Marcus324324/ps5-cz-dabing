@@ -210,7 +210,7 @@ class ScreenCaptureService : Service() {
             mainHandler.postDelayed(hideCardRunnable, autoHideMs)
         }
     }
-
+// KONEC CASTI 1
     private fun initDualTts() {
         val progressListener = object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
@@ -259,3 +259,194 @@ class ScreenCaptureService : Service() {
             mediaProjection = pm.getMediaProjection(resultCode, data)
             startCaptureLoop()
         }
+        return START_NOT_STICKY
+    }
+
+    private fun startCaptureLoop() {
+        imageReader = ImageReader.newInstance(captureWidth, captureHeight, PixelFormat.RGBA_8888, 2)
+        virtualDisplay = mediaProjection?.createVirtualDisplay(
+            "PS5Capture", captureWidth, captureHeight, screenDensity,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            imageReader?.surface, null, null
+        )
+
+        serviceScope.launch {
+            while (isActive) {
+                delay(450)
+                val now = System.currentTimeMillis()
+                if (!isProcessing && (isFullScreenTranslateRequested || now >= busyUntilTime)) {
+                    captureAndProcess()
+                }
+            }
+        }
+    }
+
+    private fun captureAndProcess() {
+        val image = imageReader?.acquireLatestImage() ?: return
+        isProcessing = true
+        val translateFull = isFullScreenTranslateRequested
+        if (translateFull) {
+            isFullScreenTranslateRequested = false
+        }
+
+        try {
+            val plane = image.planes.first()
+            val buffer = plane.buffer
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            val rowPadding = rowStride - pixelStride * image.width
+
+            val fullBitmap = Bitmap.createBitmap(
+                image.width + rowPadding / pixelStride,
+                image.height,
+                Bitmap.Config.ARGB_8888
+            )
+            fullBitmap.copyPixelsFromBuffer(buffer)
+
+            val w = fullBitmap.width
+            val h = fullBitmap.height
+
+            val targetBitmap = if (translateFull) {
+                Bitmap.createBitmap(fullBitmap, 0, 0, w, h)
+            } else {
+                val cropLeft = (w * 0.12).toInt()
+                val cropWidth = (w * 0.68).toInt()
+                val cropTop = (h * 0.65).toInt()
+                val cropHeight = (h * 0.27).toInt()
+                Bitmap.createBitmap(
+                    fullBitmap,
+                    cropLeft.coerceAtLeast(0),
+                    cropTop.coerceAtLeast(0),
+                    cropWidth.coerceAtMost(w - cropLeft),
+                    cropHeight.coerceAtMost(h - cropTop)
+                )
+            }
+            fullBitmap.recycle()
+
+            val inputImage = InputImage.fromBitmap(targetBitmap, 0)
+            recognizer.process(inputImage)
+                .addOnSuccessListener { visionText ->
+                    targetBitmap.recycle()
+
+                    if (translateFull) {
+                        val lines = visionText.textBlocks
+                            .map { it.text.replace("\n", " ").trim() }
+                            .filter { it.length >= 2 && it != "CZ" }
+
+                        if (lines.isEmpty()) {
+                            showTranslationCard("Na obrazovce nebyl nalezen žádný text.", 3500L)
+                            isProcessing = false
+                        } else {
+                            serviceScope.launch {
+                                val translatedLines = lines.map { line -> translateOffline(line) }
+                                val finalOutput = translatedLines.joinToString("\n• ", prefix = "• ")
+                                showTranslationCard(finalOutput, 9000L)
+                                isProcessing = false
+                            }
+                        }
+                        return@addOnSuccessListener
+                    }
+
+                    val rawText = visionText.text
+                        .replace("\n", ". ")
+                        .replace(Regex("\\b\\d{1,2}:\\d{2}\\b"), "")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+
+                    val wordsCount = rawText.split(" ").count { word -> word.count { it.isLetter() } >= 2 }
+
+                    if (rawText.length >= 10 && wordsCount >= 2 && !isSimilar(rawText, lastSpokenSubtitle)) {
+                        serviceScope.launch {
+                            val parsed = parseSpeakerAndText(rawText)
+                            val czechText = humanizeCzechSpeech(translateOffline(parsed.cleanText))
+
+                            if (czechText.isNotBlank() && (isMaleReady || isFemaleReady)) {
+                                lastSpokenSubtitle = rawText
+                                val safetyTimeout = (czechText.length * 65L).coerceIn(1400L, 5500L)
+                                busyUntilTime = System.currentTimeMillis() + safetyTimeout
+
+                                speakWithSelectedVoice(czechText, parsed.speakerName)
+                            }
+                            isProcessing = false
+                        }
+                    } else {
+                        isProcessing = false
+                    }
+                }
+                .addOnFailureListener {
+                    targetBitmap.recycle()
+                    isProcessing = false
+                }
+        } catch (e: Exception) {
+            isProcessing = false
+        } finally {
+            image.close()
+        }
+    }
+
+    private data class ParsedSubtitle(val speakerName: String, val cleanText: String)
+
+    private fun parseSpeakerAndText(raw: String): ParsedSubtitle {
+        val colonIndex = raw.indexOf(':')
+        if (colonIndex in 2..18) {
+            val possibleName = raw.substring(0, colonIndex).trim()
+            val rest = raw.substring(colonIndex + 1).trim()
+            if (rest.length >= 4 && possibleName.all { it.isLetter() || it == ' ' || it == '.' }) {
+                return ParsedSubtitle(possibleName.lowercase(), rest)
+            }
+        }
+        return ParsedSubtitle("", raw)
+    }
+
+    private fun humanizeCzechSpeech(text: String): String {
+        return text
+            .replace("...", ", ")
+            .replace(" - ", ", ")
+            .replace(" – ", ", ")
+            .replace("..", ".")
+            .replace(".,", ",")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    private fun speakWithSelectedVoice(text: String, speaker: String) {
+        val now = System.currentTimeMillis()
+
+        if (speaker.isNotEmpty()) {
+            val isFemaleName = femaleNames.any { speaker.contains(it) } ||
+                    (speaker.endsWith("a") && speaker != "joshua" && speaker != "luca")
+            useMaleNext = !isFemaleName
+            lastSpeaker = speaker
+        } else {
+            if (lastSpeechEndTime > 0L && (now - lastSpeechEndTime) < 3500L) {
+                useMaleNext = !useMaleNext
+            } else {
+                useMaleNext = true
+            }
+            lastSpeaker = ""
+        }
+
+        if (useMaleNext && isMaleReady) {
+            femaleTts?.stop()
+            maleTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sub_m")
+        } else if (!useMaleNext && isFemaleReady) {
+            maleTts?.stop()
+            femaleTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sub_f")
+        } else if (isMaleReady) {
+            maleTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sub_m")
+        } else if (isFemaleReady) {
+            femaleTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sub_f")
+        }
+    }
+
+    private fun isSimilar(a: String, b: String): Boolean {
+        if (b.isEmpty()) return false
+        val s1 = a.lowercase()
+        val s2 = b.lowercase()
+        if (s1 == s2) return true
+
+        val set1 = s1.split(" ").filter { it.length > 1 }.toSet()
+        val set2 = s2.split(" ").filter { it.length > 1 }.toSet()
+        if (set1.isEmpty() || set2.isEmpty()) return s1 == s2
+
+        val commonWords = set1.intersect(set2).size
