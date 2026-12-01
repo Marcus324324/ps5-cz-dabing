@@ -210,6 +210,7 @@ class ScreenCaptureService : Service() {
             mainHandler.postDelayed(hideCardRunnable, autoHideMs)
         }
     }
+// --- SPOJOVACÍ BOD ---
     private fun initDualTts() {
         val progressListener = object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
