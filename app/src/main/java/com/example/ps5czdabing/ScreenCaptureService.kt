@@ -99,12 +99,12 @@ class ScreenCaptureService : Service() {
         maleTts = TextToSpeech(this, { status ->
             if (status == TextToSpeech.SUCCESS) {
                 val res = maleTts?.setLanguage(Locale("cs", "CZ"))
-                maleTts?.setSpeechRate(1.22f)
-                maleTts?.setPitch(0.95f)
+                maleTts?.setSpeechRate(1.04f)
+                maleTts?.setPitch(0.94f)
                 maleTts?.setOnUtteranceProgressListener(progressListener)
                 isMaleReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
                 if (isMaleReady) {
-                    maleTts?.speak("Dabing připraven", TextToSpeech.QUEUE_FLUSH, null, "init_m")
+                    maleTts?.speak("Dabing připraven.", TextToSpeech.QUEUE_FLUSH, null, "init_m")
                 }
             }
         }, "org.k2fsa.sherpa.onnx.tts.engine")
@@ -112,8 +112,8 @@ class ScreenCaptureService : Service() {
         femaleTts = TextToSpeech(this, { status ->
             if (status == TextToSpeech.SUCCESS) {
                 val res = femaleTts?.setLanguage(Locale("cs", "CZ"))
-                femaleTts?.setSpeechRate(1.22f)
-                femaleTts?.setPitch(1.02f)
+                femaleTts?.setSpeechRate(1.05f)
+                femaleTts?.setPitch(1.01f)
                 femaleTts?.setOnUtteranceProgressListener(progressListener)
                 isFemaleReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
             }
@@ -151,6 +151,7 @@ class ScreenCaptureService : Service() {
             }
         }
     }
+
     private fun captureAndProcess() {
         val image = imageReader?.acquireLatestImage() ?: return
         isProcessing = true
@@ -192,7 +193,7 @@ class ScreenCaptureService : Service() {
                     subtitleBitmap.recycle()
 
                     val rawText = visionText.text
-                        .replace("\n", " ")
+                        .replace("\n", ". ")
                         .replace(Regex("\\b\\d{1,2}:\\d{2}\\b"), "")
                         .replace(Regex("\\s+"), " ")
                         .trim()
@@ -202,11 +203,11 @@ class ScreenCaptureService : Service() {
                     if (rawText.length >= 10 && wordsCount >= 2 && !isSimilar(rawText, lastSpokenSubtitle)) {
                         serviceScope.launch {
                             val parsed = parseSpeakerAndText(rawText)
-                            val czechText = translateOffline(parsed.cleanText)
+                            val czechText = humanizeCzechSpeech(translateOffline(parsed.cleanText))
 
                             if (czechText.isNotBlank() && (isMaleReady || isFemaleReady)) {
                                 lastSpokenSubtitle = rawText
-                                val safetyTimeout = (czechText.length * 48L).coerceIn(1200L, 4200L)
+                                val safetyTimeout = (czechText.length * 65L).coerceIn(1400L, 5500L)
                                 busyUntilTime = System.currentTimeMillis() + safetyTimeout
 
                                 speakWithSelectedVoice(czechText, parsed.speakerName)
@@ -227,7 +228,6 @@ class ScreenCaptureService : Service() {
             image.close()
         }
     }
-
     private data class ParsedSubtitle(val speakerName: String, val cleanText: String)
 
     private fun parseSpeakerAndText(raw: String): ParsedSubtitle {
@@ -240,6 +240,17 @@ class ScreenCaptureService : Service() {
             }
         }
         return ParsedSubtitle("", raw)
+    }
+
+    private fun humanizeCzechSpeech(text: String): String {
+        return text
+            .replace("...", ", ")
+            .replace(" - ", ", ")
+            .replace(" – ", ", ")
+            .replace("..", ".")
+            .replace(".,", ",")
+            .replace(Regex("\\s+"), " ")
+            .trim()
     }
 
     private fun speakWithSelectedVoice(text: String, speaker: String) {
@@ -260,8 +271,10 @@ class ScreenCaptureService : Service() {
         }
 
         if (useMaleNext && isMaleReady) {
+            femaleTts?.stop()
             maleTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sub_m")
         } else if (!useMaleNext && isFemaleReady) {
+            maleTts?.stop()
             femaleTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sub_f")
         } else if (isMaleReady) {
             maleTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sub_m")
