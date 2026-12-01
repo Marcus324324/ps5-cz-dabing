@@ -33,6 +33,9 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.*
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.Locale
 import kotlin.math.abs
@@ -85,10 +88,11 @@ class ScreenCaptureService : Service() {
         initDualTts()
         createNotificationChannel()
         startTvBroadcastServer()
+        startUdpDiscoveryBeacon()
 
         val notification = NotificationCompat.Builder(this, "dabing_channel")
-            .setContentTitle("PS5 CZ Dabing + TV Vysílání")
-            .setContentText("Dabuji a odesílám titulky do TV na portu 8765")
+            .setContentTitle("PS5 CZ Dabing + Auto TV")
+            .setContentText("Dabuji a vysílám titulky do TV TCL")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
 
@@ -103,6 +107,29 @@ class ScreenCaptureService : Service() {
         screenDensity = metrics.densityDpi
 
         setupFloatingOverlay()
+    }
+
+    private fun startUdpDiscoveryBeacon() {
+        serviceScope.launch {
+            var udpSocket: DatagramSocket? = null
+            try {
+                udpSocket = DatagramSocket()
+                udpSocket.broadcast = true
+                val msg = "PS5_DABING_HERE".toByteArray(Charsets.UTF_8)
+                val broadcastAddr = InetAddress.getByName("255.255.255.255")
+                while (isActive) {
+                    try {
+                        val packet = DatagramPacket(msg, msg.size, broadcastAddr, 8766)
+                        udpSocket.send(packet)
+                    } catch (_: Exception) {
+                    }
+                    delay(1500)
+                }
+            } catch (_: Exception) {
+            } finally {
+                try { udpSocket?.close() } catch (_: Exception) {}
+            }
+        }
     }
 
     private fun startTvBroadcastServer() {
@@ -133,7 +160,6 @@ class ScreenCaptureService : Service() {
             }
         }
     }
-
     private fun setupFloatingOverlay() {
         val layoutFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -156,6 +182,7 @@ class ScreenCaptureService : Service() {
             background = btnBg
             setPadding(28, 14, 28, 14)
         }
+
         val btnParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
