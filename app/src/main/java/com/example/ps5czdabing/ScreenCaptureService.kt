@@ -4,18 +4,26 @@ import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.DisplayMetrics
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
+import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -26,6 +34,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.*
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -55,6 +64,12 @@ class ScreenCaptureService : Service() {
     private var captureHeight = 1080
     private var screenDensity = 420
 
+    private var windowManager: WindowManager? = null
+    private var overlayButton: TextView? = null
+    private var overlayResultCard: TextView? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var isFullScreenTranslateRequested = false
+
     private val femaleNames = setOf(
         "lucia", "woman", "girl", "lady", "female", "mother", "mom", "sister",
         "wife", "girlfriend", "queen", "princess", "actress", "waitress", "nurse"
@@ -66,22 +81,135 @@ class ScreenCaptureService : Service() {
         createNotificationChannel()
 
         val notification = NotificationCompat.Builder(this, "dabing_channel")
-            .setContentTitle("PS5 CZ Dabing aktivní (Auto M/Ž)")
-            .setContentText("Snímám titulky a střídám hlasy...")
+            .setContentTitle("PS5 CZ Dabing aktivní (Auto M/Ž + CZ)")
+            .setContentText("Snímám titulky + tlačítko CZ pro celou obrazovku")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
 
         startForeground(1, notification)
 
-        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
-        wm.defaultDisplay.getRealMetrics(metrics)
+        windowManager?.defaultDisplay?.getRealMetrics(metrics)
         captureWidth = max(metrics.widthPixels, metrics.heightPixels)
         captureHeight = min(metrics.widthPixels, metrics.heightPixels)
         screenDensity = metrics.densityDpi
+
+        setupFloatingOverlay()
     }
 
+    private fun setupFloatingOverlay() {
+        val layoutFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val btnBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#B31A1A1A"))
+            cornerRadius = 36f
+            setStroke(2, Color.parseColor("#80FFFFFF"))
+        }
+
+        overlayButton = TextView(this).apply {
+            text = "CZ"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            background = btnBg
+            setPadding(28, 14, 28, 14)
+        }
+
+        val btnParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            layoutFlag,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = 18
+        }
+
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+
+        overlayButton?.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = btnParams.x
+                    initialY = btnParams.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    btnParams.x = initialX + (event.rawX - initialTouchX).toInt()
+                    btnParams.y = initialY + (event.rawY - initialTouchY).toInt()
+                    windowManager?.updateViewLayout(overlayButton, btnParams)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val dx = abs(event.rawX - initialTouchX)
+                    val dy = abs(event.rawY - initialTouchY)
+                    if (dx < 15 && dy < 15) {
+                        isFullScreenTranslateRequested = true
+                        showTranslationCard("Překládám obrazovku...", autoHideMs = 3000L)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        val cardBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#D910141C"))
+            cornerRadius = 24f
+            setStroke(2, Color.parseColor("#664FC3F7"))
+        }
+
+        overlayResultCard = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            background = cardBg
+            setPadding(36, 26, 36, 26)
+            visibility = View.GONE
+            setOnClickListener {
+                visibility = View.GONE
+            }
+        }
+
+        val cardParams = WindowManager.LayoutParams(
+            (captureWidth * 0.72).toInt(),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            layoutFlag,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = 95
+        }
+
+        windowManager?.addView(overlayButton, btnParams)
+        windowManager?.addView(overlayResultCard, cardParams)
+    }
+
+    private val hideCardRunnable = Runnable {
+        overlayResultCard?.visibility = View.GONE
+    }
+
+    private fun showTranslationCard(translatedText: String, autoHideMs: Long = 8000L) {
+        mainHandler.post {
+            mainHandler.removeCallbacks(hideCardRunnable)
+            overlayResultCard?.text = translatedText
+            overlayResultCard?.visibility = View.VISIBLE
+            mainHandler.postDelayed(hideCardRunnable, autoHideMs)
+        }
+    }
     private fun initDualTts() {
         val progressListener = object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
@@ -145,7 +273,7 @@ class ScreenCaptureService : Service() {
             while (isActive) {
                 delay(450)
                 val now = System.currentTimeMillis()
-                if (!isProcessing && now >= busyUntilTime) {
+                if (!isProcessing && (isFullScreenTranslateRequested || now >= busyUntilTime)) {
                     captureAndProcess()
                 }
             }
@@ -155,6 +283,10 @@ class ScreenCaptureService : Service() {
     private fun captureAndProcess() {
         val image = imageReader?.acquireLatestImage() ?: return
         isProcessing = true
+        val translateFull = isFullScreenTranslateRequested
+        if (translateFull) {
+            isFullScreenTranslateRequested = false
+        }
 
         try {
             val plane = image.planes.first()
@@ -173,24 +305,46 @@ class ScreenCaptureService : Service() {
             val w = fullBitmap.width
             val h = fullBitmap.height
 
-            val cropLeft = (w * 0.12).toInt()
-            val cropWidth = (w * 0.68).toInt()
-            val cropTop = (h * 0.65).toInt()
-            val cropHeight = (h * 0.27).toInt()
-
-            val subtitleBitmap = Bitmap.createBitmap(
-                fullBitmap,
-                cropLeft.coerceAtLeast(0),
-                cropTop.coerceAtLeast(0),
-                cropWidth.coerceAtMost(w - cropLeft),
-                cropHeight.coerceAtMost(h - cropTop)
-            )
+            val targetBitmap = if (translateFull) {
+                Bitmap.createBitmap(fullBitmap, 0, 0, w, h)
+            } else {
+                val cropLeft = (w * 0.12).toInt()
+                val cropWidth = (w * 0.68).toInt()
+                val cropTop = (h * 0.65).toInt()
+                val cropHeight = (h * 0.27).toInt()
+                Bitmap.createBitmap(
+                    fullBitmap,
+                    cropLeft.coerceAtLeast(0),
+                    cropTop.coerceAtLeast(0),
+                    cropWidth.coerceAtMost(w - cropLeft),
+                    cropHeight.coerceAtMost(h - cropTop)
+                )
+            }
             fullBitmap.recycle()
 
-            val inputImage = InputImage.fromBitmap(subtitleBitmap, 0)
+            val inputImage = InputImage.fromBitmap(targetBitmap, 0)
             recognizer.process(inputImage)
                 .addOnSuccessListener { visionText ->
-                    subtitleBitmap.recycle()
+                    targetBitmap.recycle()
+
+                    if (translateFull) {
+                        val lines = visionText.textBlocks
+                            .map { it.text.replace("\n", " ").trim() }
+                            .filter { it.length >= 2 && it != "CZ" }
+
+                        if (lines.isEmpty()) {
+                            showTranslationCard("Na obrazovce nebyl nalezen žádný text.", 3500L)
+                            isProcessing = false
+                        } else {
+                            serviceScope.launch {
+                                val translatedLines = lines.map { line -> translateOffline(line) }
+                                val finalOutput = translatedLines.joinToString("\n• ", prefix = "• ")
+                                showTranslationCard(finalOutput, 9000L)
+                                isProcessing = false
+                            }
+                        }
+                        return@addOnSuccessListener
+                    }
 
                     val rawText = visionText.text
                         .replace("\n", ". ")
@@ -219,7 +373,7 @@ class ScreenCaptureService : Service() {
                     }
                 }
                 .addOnFailureListener {
-                    subtitleBitmap.recycle()
+                    targetBitmap.recycle()
                     isProcessing = false
                 }
         } catch (e: Exception) {
@@ -228,6 +382,7 @@ class ScreenCaptureService : Service() {
             image.close()
         }
     }
+
     private data class ParsedSubtitle(val speakerName: String, val cleanText: String)
 
     private fun parseSpeakerAndText(raw: String): ParsedSubtitle {
@@ -294,46 +449,3 @@ class ScreenCaptureService : Service() {
         if (set1.isEmpty() || set2.isEmpty()) return s1 == s2
 
         val commonWords = set1.intersect(set2).size
-        val similarity = commonWords.toDouble() / max(set1.size, set2.size)
-        return similarity >= 0.70
-    }
-
-    private val offlineTranslator by lazy {
-        val options = TranslatorOptions.Builder()
-            .setSourceLanguage(TranslateLanguage.ENGLISH)
-            .setTargetLanguage(TranslateLanguage.CZECH)
-            .build()
-        Translation.getClient(options)
-    }
-
-    private fun translateOffline(englishText: String): String {
-        return try {
-            Tasks.await(offlineTranslator.downloadModelIfNeeded())
-            Tasks.await(offlineTranslator.translate(englishText))
-        } catch (e: Exception) {
-            "Stahuji slovník"
-        }
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel("dabing_channel", "PS5 CZ Dabing", NotificationManager.IMPORTANCE_LOW)
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(channel)
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        serviceScope.cancel()
-        virtualDisplay?.release()
-        imageReader?.close()
-        mediaProjection?.stop()
-        maleTts?.stop()
-        maleTts?.shutdown()
-        femaleTts?.stop()
-        femaleTts?.shutdown()
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
-}
