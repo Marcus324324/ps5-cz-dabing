@@ -12,6 +12,8 @@ import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -33,9 +35,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.*
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
+import org.json.JSONObject
 import java.net.ServerSocket
 import java.util.Locale
 import kotlin.math.abs
@@ -43,6 +43,14 @@ import kotlin.math.max
 import kotlin.math.min
 
 class ScreenCaptureService : Service() {
+
+    companion object {
+        @Volatile var dubbingEnabled = true
+        @Volatile var tvSubX = 0.50f
+        @Volatile var tvSubY = 0.85f
+        @Volatile var tvSubW = 0.75f
+        @Volatile var tvSubF = 1.00f
+    }
 
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -67,6 +75,8 @@ class ScreenCaptureService : Service() {
     @Volatile
     private var latestTvSubtitle = ""
     private var tvServerSocket: ServerSocket? = null
+    private var nsdManager: NsdManager? = null
+    private var registrationListener: NsdManager.RegistrationListener? = null
 
     private var captureWidth = 2400
     private var captureHeight = 1080
@@ -88,11 +98,11 @@ class ScreenCaptureService : Service() {
         initDualTts()
         createNotificationChannel()
         startTvBroadcastServer()
-        startUdpDiscoveryBeacon()
+        registerNsdService(8765)
 
         val notification = NotificationCompat.Builder(this, "dabing_channel")
             .setContentTitle("PS5 CZ Dabing + Auto TV")
-            .setContentText("Dabuji a vysílám titulky do TV TCL")
+            .setContentText("Aktivní vysílání titulků do TV TCL")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .build()
 
@@ -109,26 +119,22 @@ class ScreenCaptureService : Service() {
         setupFloatingOverlay()
     }
 
-    private fun startUdpDiscoveryBeacon() {
-        serviceScope.launch {
-            var udpSocket: DatagramSocket? = null
-            try {
-                udpSocket = DatagramSocket()
-                udpSocket.broadcast = true
-                val msg = "PS5_DABING_HERE".toByteArray(Charsets.UTF_8)
-                val broadcastAddr = InetAddress.getByName("255.255.255.255")
-                while (isActive) {
-                    try {
-                        val packet = DatagramPacket(msg, msg.size, broadcastAddr, 8766)
-                        udpSocket.send(packet)
-                    } catch (_: Exception) {
-                    }
-                    delay(1500)
-                }
-            } catch (_: Exception) {
-            } finally {
-                try { udpSocket?.close() } catch (_: Exception) {}
+    private fun registerNsdService(port: Int) {
+        try {
+            val serviceInfo = NsdServiceInfo().apply {
+                serviceName = "PS5CZDabing"
+                serviceType = "_http._tcp."
+                setPort(port)
             }
+            nsdManager = getSystemService(Context.NSD_SERVICE) as NsdManager
+            registrationListener = object : NsdManager.RegistrationListener {
+                override fun onServiceRegistered(info: NsdServiceInfo) {}
+                override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {}
+                override fun onServiceUnregistered(info: NsdServiceInfo) {}
+                override fun onUnregistrationFailed(info: NsdServiceInfo, errorCode: Int) {}
+            }
+            nsdManager?.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, registrationListener)
+        } catch (_: Exception) {
         }
     }
 
@@ -141,9 +147,16 @@ class ScreenCaptureService : Service() {
                     launch {
                         try {
                             client.getInputStream().bufferedReader().readLine()
-                            val body = latestTvSubtitle.toByteArray(Charsets.UTF_8)
+                            val json = JSONObject().apply {
+                                put("text", latestTvSubtitle)
+                                put("x", tvSubX.toDouble())
+                                put("y", tvSubY.toDouble())
+                                put("w", tvSubW.toDouble())
+                                put("f", tvSubF.toDouble())
+                            }.toString()
+                            val body = json.toByteArray(Charsets.UTF_8)
                             val header = "HTTP/1.1 200 OK\r\n" +
-                                    "Content-Type: text/plain; charset=UTF-8\r\n" +
+                                    "Content-Type: application/json; charset=UTF-8\r\n" +
                                     "Content-Length: ${body.size}\r\n" +
                                     "Connection: close\r\n\r\n"
                             val out = client.getOutputStream()
@@ -293,7 +306,7 @@ class ScreenCaptureService : Service() {
                 maleTts?.setPitch(0.94f)
                 maleTts?.setOnUtteranceProgressListener(progressListener)
                 isMaleReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
-                if (isMaleReady) {
+                if (isMaleReady && dubbingEnabled) {
                     maleTts?.speak("Dabing i televize připraveny.", TextToSpeech.QUEUE_FLUSH, null, "init_m")
                 }
             }
@@ -429,13 +442,16 @@ class ScreenCaptureService : Service() {
                             val translated = translateOffline(parsed.cleanText)
                             val czechText = humanizeCzechSpeech(translated)
 
-                            if (czechText.isNotBlank() && (isMaleReady || isFemaleReady)) {
+                            if (czechText.isNotBlank()) {
                                 lastSpokenSubtitle = rawText
                                 latestTvSubtitle = czechText
-                                val safetyTimeout = (czechText.length * 65L).coerceIn(1400L, 5500L)
-                                busyUntilTime = System.currentTimeMillis() + safetyTimeout
-
-                                speakWithSelectedVoice(czechText, parsed.speakerName)
+                                if (dubbingEnabled && (isMaleReady || isFemaleReady)) {
+                                    val safetyTimeout = (czechText.length * 65L).coerceIn(1400L, 5500L)
+                                    busyUntilTime = System.currentTimeMillis() + safetyTimeout
+                                    speakWithSelectedVoice(czechText, parsed.speakerName)
+                                } else {
+                                    busyUntilTime = System.currentTimeMillis() + 900L
+                                }
                             }
                             isProcessing = false
                         }
@@ -552,6 +568,7 @@ class ScreenCaptureService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         serviceScope.cancel()
+        try { registrationListener?.let { nsdManager?.unregisterService(it) } } catch (_: Exception) {}
         try { tvServerSocket?.close() } catch (_: Exception) {}
         mainHandler.removeCallbacks(hideCardRunnable)
         overlayButton?.let { windowManager?.removeView(it) }
