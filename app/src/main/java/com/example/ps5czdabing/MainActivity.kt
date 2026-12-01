@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
@@ -65,6 +67,15 @@ class MainActivity : AppCompatActivity() {
             val key = prefs.getString("GEMINI_API_KEY", "") ?: ""
             if (key.isEmpty()) {
                 Toast.makeText(this, "Nejprve vložte a uložte Gemini API klíč!", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Povolte prosím zobrazování přes jiné aplikace pro plovoucí tlačítko CZ", Toast.LENGTH_LONG).show()
+                val overlayIntent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(overlayIntent)
                 return@setOnClickListener
             }
             startActivityForResult(projectionManager.createScreenCaptureIntent(), 100)
