@@ -12,9 +12,18 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="PS5 Živý Český AI Dabing"
+            android:text="PS5 Živý Český AI Dabing + TV"
             android:textSize="22sp"
             android:textStyle="bold"
+            android:paddingBottom="12dp" />
+
+        <TextView
+            android:id="@+id/tvDeviceIp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Wi-Fi IP tohoto zařízení: zjišťuji..."
+            android:textStyle="bold"
+            android:textColor="#1565C0"
             android:paddingBottom="16dp" />
 
         <TextView
@@ -36,12 +45,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Uložit API klíč"
-            android:layout_marginBottom="24dp" />
+            android:layout_marginBottom="20dp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="2. Spuštění dabingu na pozadí:"
+            android:text="2. Režim MOBIL (Dabing + vysílání titulků do TV):"
             android:textStyle="bold"
             android:paddingBottom="8dp" />
 
@@ -64,10 +73,34 @@
             android:layout_marginBottom="20dp" />
 
         <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="3. Režim TELEVIZE TCL (Přijímač živých titulků):"
+            android:textStyle="bold"
+            android:paddingBottom="6dp" />
+
+        <EditText
+            android:id="@+id/etPhoneIp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Zadejte IP mobilu (např. 192.168.1.45)"
+            android:inputType="textUri"
+            android:layout_marginBottom="10dp" />
+
+        <Button
+            android:id="@+id/btnStartTv"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="SPUSTIT TV TITULKY (TCL)"
+            android:backgroundTint="#1565C0"
+            android:textColor="#FFFFFF"
+            android:layout_marginBottom="16dp" />
+
+        <TextView
             android:id="@+id/tvStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Stav: Připraveno. Po spuštění přepněte do PS Remote Play."
+            android:text="Stav: Připraveno."
             android:textSize="14sp" />
 
     </LinearLayout>
